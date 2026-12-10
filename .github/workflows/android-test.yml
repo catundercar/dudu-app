@@ -52,11 +52,6 @@ jobs:
         run: npm ci
 
       - name: Write the release keystore
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           keystore="$RUNNER_TEMP/release.keystore"
           printf '%s' "$KEYSTORE" | base64 -d > "$keystore"
