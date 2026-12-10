@@ -1,0 +1,38 @@
+name: CI
+
+# Runs the same frontend checks as the release workflow's verify job, on every
+# pull request and push to main, so a release tag never finds them failing.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Verify frontend checks
+        run: npm run check:tokens && npm run check:styles && npm run typecheck && npm test
+
+      - name: Check for personal data
+        run: npm run check:privacy

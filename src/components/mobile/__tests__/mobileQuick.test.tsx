@@ -73,6 +73,10 @@ describe('iOS Mobile No Workspace full flow', () => {
   let root: Root | null = null;
 
   beforeEach(() => {
+    // Earlier tests in this file persist the active project, open quick tabs and
+    // read cursors; start every test from empty storage.
+    window.localStorage.clear();
+    window.sessionStorage.clear();
     container = document.createElement('div');
     document.body.appendChild(container);
     resetMobileHostAdapterStore();

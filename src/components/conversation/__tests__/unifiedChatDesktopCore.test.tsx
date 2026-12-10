@@ -458,8 +458,11 @@ describe('PR 1 Unified Conversation Kernel, SplitWorkbench & Desktop P0 Fixes', 
   });
 
   it('P0-5/P0-6 + shortcuts: preserves Quick tab drafts, prevents ghost delete resurrection, supports --before pagination and Cmd+\\/Cmd+K', async () => {
-    const qA = makeQuick({ id: 'q-a', sourceId: 'q-a', title: 'Quick A' });
-    const qB = makeQuick({ id: 'q-b', sourceId: 'q-b', title: 'Quick B' });
+    // Fixed activity times: q-a is the most recent, so entering the Quick workspace
+    // selects it. With Date.now() in both, a slow runner could make q-b newer.
+    const activeAt = Date.now();
+    const qA = makeQuick({ id: 'q-a', sourceId: 'q-a', title: 'Quick A', last_active_ms: activeAt });
+    const qB = makeQuick({ id: 'q-b', sourceId: 'q-b', title: 'Quick B', last_active_ms: activeAt - 60_000 });
 
     vi.spyOn(tauriBridge, 'pmState').mockResolvedValue({
       home: '/tmp/synthetic-ledger',
