@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>dudu：Mac 上派活，手机上拍板</title>
-  <meta name="description" content="dudu 是免费开源的应用：在你自己的 Mac 上运行项目协调者和编码代理（Claude Code、Codex、Antigravity），用 iPhone 和 iPad 拍板、审阅。">
+  <title>dudu：让几个编码代理在你的电脑上一起做一个项目</title>
+  <meta name="description" content="dudu 把一个编码任务拆开，分给 Claude Code、Codex 和 Antigravity，在你自己的电脑上同时做，需要你决定的问题会发到手机上。免费开源。">
   <meta name="theme-color" content="#0a0a0c">
   <link rel="canonical" href="https://getdudu.app/zh/">
   <link rel="alternate" hreflang="en" href="https://getdudu.app/">
   <link rel="alternate" hreflang="zh-CN" href="https://getdudu.app/zh/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="dudu">
-  <meta property="og:title" content="dudu：Mac 上派活，手机上拍板">
-  <meta property="og:description" content="dudu 是免费开源的应用：在你自己的 Mac 上运行项目协调者和编码代理（Claude Code、Codex、Antigravity），用 iPhone 和 iPad 拍板、审阅。">
+  <meta property="og:title" content="dudu：让几个编码代理在你的电脑上一起做一个项目">
+  <meta property="og:description" content="dudu 把一个编码任务拆开，分给 Claude Code、Codex 和 Antigravity，在你自己的电脑上同时做，需要你决定的问题会发到手机上。免费开源。">
   <meta property="og:url" content="https://getdudu.app/zh/">
   <meta property="og:image" content="https://getdudu.app/assets/og.jpg">
   <meta property="og:image:width" content="1200">
@@ -38,165 +38,90 @@
     </div>
   </header>
 
-  <main>
-    <section class="hero">
-      <div class="wrap">
-        <span class="eyebrow"><span class="dot"></span>免费开源 · 跑在你自己的电脑上</span>
-        <h1><span class="keep">Mac 上派活，</span><span class="keep">手机上拍板。</span></h1>
-        <p class="lead">一句需求，dudu 的协调者把它拆成几条并行线程，分给 Claude Code、Codex 和 Antigravity。只有需要你决定时才来问你，每一处改动都以 diff 的形式等你过目。</p>
-        <div class="actions">
-          <a class="button primary needs-release" href="/zh/download/">下载 macOS 版 <small class="version"></small></a>
-          <a class="button primary no-release" href="https://github.com/catundercar/dudu-app/releases">首个版本即将发布</a>
-          <a class="button" href="/docs/zh/">阅读文档</a>
-        </div>
-        <p class="fine">支持 Apple 芯片的 Mac 和 Windows 10/11 · <a href="https://github.com/catundercar/dudu-app">GitHub 源码</a></p>
+  <main class="home">
+    <section class="intro wrap">
+      <h1>dudu 把一个编码任务拆开，分给 Claude Code、Codex 和 Antigravity，在你自己的电脑上同时做。</h1>
+      <p>你只跟一个协调者对话。它先读代码，再把活拆成几条线程，每条交给一个代理，各自在自己的分支上同时进行。哪条线程遇到需要你拿主意的事，问题会同时出现在电脑和手机上，在哪边回答都行。改动都以 diff 的形式留着，等你看过再说。</p>
+      <div class="actions">
+        <a class="button primary needs-release" href="/zh/download/">下载 macOS 版 <small class="version"></small></a>
+        <a class="button primary no-release" href="https://github.com/catundercar/dudu-app/releases">首个版本即将发布</a>
+        <a class="button" href="/zh/download/">Windows 及其他下载</a>
+        <a class="button" href="/docs/zh/">文档</a>
       </div>
+      <p class="fine">免费，MIT 许可。支持 Apple 芯片的 macOS 和 Windows 10/11。源码在 <a href="https://github.com/catundercar/dudu-app">GitHub</a>。</p>
     </section>
 
-    <figure class="wrap hero-shot">
-      <img src="/assets/screens/mac-40.jpg" width="1380" height="860" alt="Mac 上的 dudu：协调者把一个需求拆成三条线程，其中一条正等着一张带推荐选项的问题卡片。">
-      <figcaption>一个需求，三条线程，一个要你拍板的问题。画面录自演示项目。</figcaption>
+    <figure class="wrap wide">
+      <img src="/assets/screens/mac-40.jpg" width="1380" height="860" alt="Mac 上的 dudu：协调者把一个需求拆成三条线程，其中一条正等着一张问题卡片的回答，卡片上标出了推荐选项。">
+      <figcaption>协调者把一个需求拆成了三条线程，其中一条在等你回答问题。本页截图都来自一个演示项目。</figcaption>
     </figure>
 
-    <section class="section" id="how">
-      <div class="wrap">
-        <h2>怎么用</h2>
-        <div class="steps">
-          <div class="step">
-            <div class="text">
-              <span class="num">01 · 提需求</span>
-              <h3>用大白话说你要什么。</h3>
-              <p>协调者先读代码再回答，给出一份你能核对的计划：流程图、表格，以及涉及哪些文件。</p>
-            </div>
-            <figure><img src="/assets/screens/mac-14.jpg" width="1380" height="860" loading="lazy" alt="协调者用流程图和文件表格回答计费流程的问题。"></figure>
-          </div>
-          <div class="step">
-            <div class="text">
-              <span class="num">02 · 拆分</span>
-              <h3>互不依赖的部分同时开工。</h3>
-              <p>每一块变成一条线程，交给合适的代理，比如这里的 Claude Code、Codex 和 Antigravity，各自在自己的分支上并行干活。</p>
-            </div>
-            <figure><img src="/assets/screens/mac-31.jpg" width="1380" height="860" loading="lazy" alt="三条线程分别派给 Claude Code、Codex 和 Antigravity，在线程面板里显示为进行中。"></figure>
-          </div>
-          <div class="step">
-            <div class="text">
-              <span class="num">03 · 拍板</span>
-              <h3>只问真正需要你的事。</h3>
-              <p>线程需要决定时，一张带推荐选项的问题卡片会进到你的收件箱。在 Mac、iPhone 或 iPad 上回答都行，其他屏幕会跟着更新。</p>
-            </div>
-            <figure class="phone"><img src="/assets/screens/iphone-inbox.jpg" width="600" height="1304" loading="lazy" alt="iPhone 上的 dudu：收件箱里有一个等你拍板的决定，推荐选项排在最前。"></figure>
-          </div>
-          <div class="step">
-            <div class="text">
-              <span class="num">04 · 审阅</span>
-              <h3>没看过的改动不会落地。</h3>
-              <p>逐个文件查看改动，清楚每条线程做了什么、用的哪个代理、通过了多少测试。</p>
-            </div>
-            <figure><img src="/assets/screens/mac-93.jpg" width="1380" height="860" loading="lazy" alt="三条线程全部完成，汇总表列出每条线程、所用代理和通过的测试。"></figure>
-          </div>
-        </div>
-      </div>
+    <section class="wrap prose" id="example">
+      <h2>一个例子</h2>
+      <p>演示项目是一个带计费页面的小网站。我们让 dudu 给它加上年付。</p>
     </section>
 
-    <section class="section" id="screens">
-      <div class="wrap">
-        <h2>活在 Mac 上干，每块屏幕都能跟进。</h2>
-        <p class="sub">用一次性的 8 位配对码连接 iPhone 或 iPad。它通过你自己的局域网，或 Tailscale 这类私有隧道，直接连到你的 Mac，中间没有 dudu 的服务器。</p>
-        <div class="screens">
-          <figure class="shot phone">
-            <img src="/assets/screens/iphone-diff.jpg" width="600" height="1304" loading="lazy" alt="iPhone 上的 dudu：逐文件查看一个新 React 组件的 diff。">
-            <figcaption>iPhone：看 diff。</figcaption>
-          </figure>
-          <figure class="shot tablet">
-            <img src="/assets/screens/ipad-thread.jpg" width="1032" height="1376" loading="lazy" alt="iPad 上的 dudu：协调者的回复里有流程图和表格，后面跟着一张有两个选项的问题卡片。">
-            <figcaption>iPad：完整对话，图表也在。</figcaption>
-          </figure>
-        </div>
-      </div>
+    <div class="wrap walk">
+      <figure>
+        <img src="/assets/screens/mac-14.jpg" width="1380" height="860" loading="lazy" alt="协调者用一张流程图和一张文件表回答计费流程的问题。">
+        <figcaption>先问它现在的计费流程是怎么走的。协调者读完代码，回了一张流程图，并列出涉及的文件。</figcaption>
+      </figure>
+      <figure>
+        <img src="/assets/screens/mac-31.jpg" width="1380" height="860" loading="lazy" alt="三条线程分别派给 Claude Code、Codex 和 Antigravity，线程面板里显示都在进行中。">
+        <figcaption>再让它上线年付。它拆出三条线程：定价页的年付开关给 Claude Code，计费接口的折算给 Codex，续费提醒邮件给 Antigravity。</figcaption>
+      </figure>
+      <figure class="phone">
+        <img src="/assets/screens/iphone-inbox.jpg" width="600" height="1304" loading="lazy" alt="iPhone 上的 dudu：收件箱里有一个待决定的问题，推荐选项排在第一。">
+        <figcaption>Codex 碰到一个不该自己拿主意的问题：月付客户在账期中途升级，是现在就把没用完的天数折算抵扣，还是等下次续费再切到年付？问题发到了手机上，我们在手机上选了「现在折算抵扣」，Mac 上的同一张卡片随后也变成了已回答。</figcaption>
+      </figure>
+      <figure>
+        <img src="/assets/screens/mac-93.jpg" width="1380" height="860" loading="lazy" alt="三条线程都已完成，汇总表列出每条线程、所用代理和通过的测试。">
+        <figcaption>三条线程做完后，协调者列了一张表：每条改了什么、是哪个代理做的、跑了哪些测试。</figcaption>
+      </figure>
+    </div>
+
+    <section class="wrap prose" id="phone">
+      <h2>iPhone 和 iPad</h2>
+      <p>手机和平板直接连你的电脑，走局域网，或者 Tailscale 这类私有网络，中间没有 dudu 的服务器。配对用一个一次性的 8 位码。手机上主要是回答问题、看 diff，代理一直在电脑上跑。</p>
+      <p>iPhone 和 iPad 应用还没上架 App Store，目前需要用 Xcode 自己编译，步骤见<a href="/docs/zh/build-from-source">文档</a>。<span class="needs-apk">Android 可以在<a href="/zh/download/">下载页</a>下载 APK。</span></p>
     </section>
 
-    <section class="section" id="local">
-      <div class="wrap">
-        <h2>属于你，跑在你的电脑上</h2>
-        <div class="grid">
-          <div class="card">
-            <h3>不用账号，没有云端</h3>
-            <p>项目、对话、终端和 diff 都在你自己的电脑上。dudu 没有服务器，也不收集任何数据。</p>
-          </div>
-          <div class="card">
-            <h3>你的代理，你的登录</h3>
-            <p>Claude Code、Codex 和 Antigravity 用你自己的账号在本机运行，和你在终端里用它们一样。</p>
-          </div>
-          <div class="card">
-            <h3>开源</h3>
-            <p>MIT 许可。可以读代码、自己编译、按需修改。</p>
-          </div>
-        </div>
-      </div>
+    <div class="wrap pair">
+      <figure class="phone">
+        <img src="/assets/screens/iphone-diff.jpg" width="600" height="1304" loading="lazy" alt="iPhone 上的 dudu：按文件查看一个新 React 组件的 diff。">
+        <figcaption>在 iPhone 上看 diff。</figcaption>
+      </figure>
+      <figure class="tablet">
+        <img src="/assets/screens/ipad-thread.jpg" width="1032" height="1376" loading="lazy" alt="iPad 上的 dudu：协调者的回复里有流程图和表格，后面跟着一张有两个选项的问题卡片。">
+        <figcaption>同一段对话在 iPad 上。</figcaption>
+      </figure>
+    </div>
+
+    <section class="wrap prose" id="notes">
+      <h2>安装前要知道的事</h2>
+      <ul>
+        <li>先装好你要用的代理并登录。dudu 用你自己的账号运行它们，和在终端里用没有区别。</li>
+        <li>dudu 没有账号，也没有服务器。项目、对话和 diff 都留在你的电脑上，dudu 不收集任何数据，详见<a href="/zh/privacy/">隐私政策</a>。</li>
+        <li>桌面端自带运行所需的东西（herdr-core 运行时和 Python），环境检测会检查 Python、Git 和 herdr-core。</li>
+        <li>安装包还没有代码签名，第一次打开时 macOS 和 Windows 会提示风险。<a href="/zh/download/">下载页</a>写了怎么打开，以及打开前怎么校验文件。</li>
+        <li>暂时没有 Intel Mac 版和 Linux 桌面版。</li>
+        <li>问题和建议请提到 <a href="https://github.com/catundercar/dudu-app/issues">GitHub Issues</a>。</li>
+      </ul>
     </section>
 
-    <section class="section" id="requirements">
-      <div class="wrap">
-        <h2>需要准备什么</h2>
-        <ul class="checks">
-          <li>一台 Apple 芯片、macOS 11 及以上的 Mac，或一台 Windows 10/11（x64）电脑。</li>
-          <li>你要用的编码代理，装好并登录。<span>比如 Claude Code、Codex 或 Antigravity。</span></li>
-          <li>桌面端就这些。<span>herdr-core 运行时和 Python 已内置；“运行环境检测”会检查 Python、Git 和 herdr-core，缺什么可以一键安装。</span></li>
-          <li>iPhone 和 iPad：暂未上架 App Store。<span>目前需要用 Xcode 从源码编译，<a href="/docs/zh/">文档</a>里有步骤。</span></li>
-        </ul>
+    <section class="wrap prose" id="download">
+      <h2>下载</h2>
+      <div class="needs-release">
+        <p>当前版本：<span class="version"></span>。</p>
+        <div class="actions">
+          <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-macos-aarch64.dmg">macOS（.dmg）</a>
+          <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-windows-x64-setup.exe">Windows（.exe）</a>
+          <a class="button primary needs-apk" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-android-arm64.apk">Android（.apk）</a>
+        </div>
+        <p class="fine"><a href="/zh/download/">下载页</a>上还有 Windows .msi、无界面守护进程和 SHA256SUMS.txt。</p>
       </div>
-    </section>
-
-    <section class="section" id="download">
-      <div class="wrap">
-        <h2>下载</h2>
-        <div class="needs-release">
-          <p class="sub">安装包发布在 GitHub Releases。目前还没有代码签名，第一次打开时系统会让你确认，<a href="/zh/download/">下载页</a>有具体步骤。</p>
-          <div class="grid">
-            <div class="card">
-              <h3>macOS</h3>
-              <p>Apple 芯片（M1 及以后），macOS 11 及以上。</p>
-              <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-macos-aarch64.dmg">下载 .dmg <small class="version"></small></a>
-            </div>
-            <div class="card">
-              <h3>Windows</h3>
-              <p>Windows 10 或 11，64 位（x64）。</p>
-              <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-windows-x64-setup.exe">下载安装程序（.exe） <small class="version"></small></a>
-            </div>
-          </div>
-          <p class="sub after-grid">其他文件：<a href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-windows-x64.msi">Windows .msi</a> · <a href="https://github.com/catundercar/dudu-app/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> · <a href="https://github.com/catundercar/dudu-app/releases">全部版本</a></p>
-        </div>
-        <div class="no-release note">
-          <p><strong>首个版本正在路上。</strong>发布之前，你可以<a href="/docs/zh/">从源码编译</a>，或者在 <a href="https://github.com/catundercar/dudu-app">GitHub 仓库</a>点 Watch → Custom → Releases，发布时会收到通知。</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="section" id="faq">
-      <div class="wrap">
-        <h2>常见问题</h2>
-        <div class="faq">
-          <details>
-            <summary>dudu 免费吗？</summary>
-            <p>免费。dudu 以 MIT 许可开源。你接入的编码代理有各自的套餐和价格。</p>
-          </details>
-          <details>
-            <summary>我的代码会离开我的电脑吗？</summary>
-            <p>不会经过 dudu。dudu 没有服务器；你的代理用你的账号直接和各自的服务商通信，和在终端里一样。详见<a href="/zh/privacy/">隐私政策</a>。</p>
-          </details>
-          <details>
-            <summary>为什么打开时 macOS 或 Windows 会警告？</summary>
-            <p>安装包还没有代码签名。<a href="/zh/download/">下载页</a>写了怎么打开，以及打开前怎么校验文件。</p>
-          </details>
-          <details>
-            <summary>有 Intel Mac 或 Linux 版吗？</summary>
-            <p>暂时没有。macOS 版只支持 Apple 芯片，也还没有 Linux 桌面版。</p>
-          </details>
-          <details>
-            <summary>在哪里反馈问题？</summary>
-            <p>在 <a href="https://github.com/catundercar/dudu-app/issues">GitHub Issues</a>。<a href="/zh/support/">支持页</a>列出了反馈时要附上的信息。</p>
-          </details>
-        </div>
+      <div class="no-release note">
+        <p><strong>首个版本正在路上。</strong>在此之前，你可以<a href="/docs/zh/build-from-source">从源码编译</a>，或者在 <a href="https://github.com/catundercar/dudu-app">GitHub 仓库</a>点 Watch → Custom → Releases 等发布通知。</p>
       </div>
     </section>
   </main>
