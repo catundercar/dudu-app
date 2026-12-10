@@ -107,6 +107,17 @@ Select-String dudu-windows-x64-setup.exe .\SHA256SUMS.txt</code></pre>
       </ol>
       <p>对于新发布、下载量还少的未签名应用，SmartScreen 都会这样提示。如果你所在的组织禁止运行未签名应用，请联系管理员，或从源码编译。</p>
 
+      <section class="needs-apk">
+      <h2>Android</h2>
+      <p>Android 应用和 iPhone 应用一样是手机客户端，连接你 Mac、Windows 电脑或<a href="/docs/zh/daemon">无界面守护进程</a>上运行的 dudu。需要 Android 7.0 及以上、64 位 ARM 手机（近几年的手机基本都是）。</p>
+      <p><a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-android-arm64.apk">下载 APK</a></p>
+      <ol>
+        <li>打开下载好的 <code>dudu-android-arm64.apk</code>。第一次安装时，Android 会让你允许浏览器或文件管理器安装应用，允许后点<strong>安装</strong>。</li>
+        <li>配对：粘贴桌面端给出的 <code>dudu://pair</code> 链接，或手动输入地址和 8 位配对码。Android 版暂时没有扫码，也不会自动发现局域网里的主机。</li>
+      </ol>
+      <p>APK 没有上架 Google Play。它用 dudu 的发布密钥签名，以后的新版本可以直接覆盖安装；校验值在 <code>SHA256SUMS.txt</code> 里。</p>
+      </section>
+
       <h2>iPhone 和 iPad</h2>
       <p>手机和平板客户端连接的是你 Mac 上运行的 dudu。在 Mac 应用侧栏底部点 <strong>Daemon</strong>（或 <strong>iOS</strong>）开始配对，手机或平板输入一次性的 8 位配对码即可加入。iPhone 和 iPad 应用暂未上架 App Store，目前需要用 Xcode 从源码编译，步骤见<a href="/docs/zh/">文档</a>。</p>
 

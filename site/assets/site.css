@@ -246,4 +246,7 @@ html[data-release="none"] .needs-release { display: none; }
 .version:empty { display: none; }
 .version-wrap { display: none; }
 html[data-release="out"] .version-wrap { display: inline; }
+/* Shown only when the latest release carries the Android APK */
+.needs-apk { display: none; }
+html[data-apk="yes"] .needs-apk { display: block; }
 .keep { display: inline-block; }

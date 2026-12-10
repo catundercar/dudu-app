@@ -1,7 +1,12 @@
-name: Release Desktop Installers
+name: Release Installers
 
-# Pushing a v* tag builds the macOS (Apple Silicon) and Windows installers and attaches
-# them to a DRAFT GitHub Release. Publishing the draft is a manual step.
+# Pushing a v* tag builds the macOS (Apple Silicon) and Windows installers and the signed
+# Android APK, and attaches them to a DRAFT GitHub Release. Publishing the draft is a manual step.
+#
+# The APK is signed with the release key held in four repository secrets:
+#   ANDROID_KEYSTORE_BASE64  the keystore file, base64-encoded
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Without them the Android job fails rather than ship an APK signed with a debug key.
 on:
   push:
     tags:
@@ -169,8 +174,107 @@ jobs:
             dist/dudu-windows-x64.msi
             dist/dudu-daemon-windows-x64.exe
 
+  build-android:
+    needs: verify
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: 27.2.12479018
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Require the signing secrets
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for name in KEYSTORE STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "${!name}" ] || { echo "Missing Android signing secret for $name" >&2; missing=1; }
+          done
+          exit $missing
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install the Android NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Write the release keystore
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          keystore="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$KEYSTORE" | base64 -d > "$keystore"
+          {
+            echo "storeFile=$keystore"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > src-tauri/gen/android/keystore.properties
+
+      - name: Build the Android APK
+        run: npm run tauri -- android build --apk --target aarch64
+
+      - name: Check the APK signature
+        shell: bash
+        run: |
+          shopt -s nullglob
+          apks=(src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk)
+          [ ${#apks[@]} -eq 1 ] || { echo "Expected one APK, found: ${apks[*]}" >&2; exit 1; }
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          certs=$("$apksigner" verify --print-certs "${apks[0]}")
+          echo "$certs" | grep -E 'Signer #1 certificate (DN|SHA-256)'
+          if echo "$certs" | grep -q 'CN=Android Debug'; then
+            echo "The APK is signed with the debug key" >&2
+            exit 1
+          fi
+          mkdir -p dist
+          cp "${apks[0]}" dist/dudu-android-arm64.apk
+          ls -l dist
+
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore" src-tauri/gen/android/keystore.properties
+
+      - name: Upload Android release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          if-no-files-found: error
+          path: dist/dudu-android-arm64.apk
+
   draft-release:
-    needs: [build-macos, build-windows]
+    needs: [build-macos, build-windows, build-android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -185,7 +289,7 @@ jobs:
       - name: Write SHA256SUMS.txt
         working-directory: dist
         run: |
-          files="dudu-macos-aarch64.dmg dudu-daemon-macos-aarch64.tar.gz dudu-windows-x64-setup.exe dudu-windows-x64.msi dudu-daemon-windows-x64.exe"
+          files="dudu-macos-aarch64.dmg dudu-daemon-macos-aarch64.tar.gz dudu-windows-x64-setup.exe dudu-windows-x64.msi dudu-daemon-windows-x64.exe dudu-android-arm64.apk"
           sha256sum $files > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -202,4 +306,5 @@ jobs:
             dudu-windows-x64-setup.exe \
             dudu-windows-x64.msi \
             dudu-daemon-windows-x64.exe \
+            dudu-android-arm64.apk \
             SHA256SUMS.txt
