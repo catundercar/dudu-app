@@ -91,6 +91,9 @@ jobs:
       - name: Stage macOS bundled Python, pmlib & hc runtime
         run: npm run stage:mac
 
+      - name: Write third-party notices into the bundle
+        run: npm run notices
+
       - name: Build macOS app & dmg bundles
         run: npm run tauri -- build --bundles app,dmg
 
@@ -105,6 +108,7 @@ jobs:
           [ ${#dmgs[@]} -eq 1 ] || { echo "Expected one dmg, found: ${dmgs[*]}" >&2; exit 1; }
           mkdir -p dist
           cp "${dmgs[0]}" dist/dudu-macos-aarch64.dmg
+          cp src-tauri/resources/THIRD-PARTY-NOTICES.txt dist/THIRD-PARTY-NOTICES.txt
           tar -czf dist/dudu-daemon-macos-aarch64.tar.gz -C src-tauri/target/release dudu-daemon
           ls -l dist
 
@@ -116,6 +120,7 @@ jobs:
           path: |
             dist/dudu-macos-aarch64.dmg
             dist/dudu-daemon-macos-aarch64.tar.gz
+            dist/THIRD-PARTY-NOTICES.txt
 
   build-windows:
     needs: verify
@@ -143,6 +148,9 @@ jobs:
 
       - name: Stage Windows bundled Python & pmlib runtime
         run: npm run stage:win
+
+      - name: Write third-party notices into the bundle
+        run: npm run notices
 
       - name: Build Windows NSIS and MSI installers
         run: npm run tauri -- build --bundles nsis,msi
@@ -242,6 +250,9 @@ jobs:
             echo "keyPassword=$KEY_PASSWORD"
           } > src-tauri/gen/android/keystore.properties
 
+      - name: Write third-party notices into the bundle
+        run: npm run notices
+
       - name: Build the Android APK
         run: npm run tauri -- android build --apk --target aarch64
 
@@ -289,7 +300,7 @@ jobs:
       - name: Write SHA256SUMS.txt
         working-directory: dist
         run: |
-          files="dudu-macos-aarch64.dmg dudu-daemon-macos-aarch64.tar.gz dudu-windows-x64-setup.exe dudu-windows-x64.msi dudu-daemon-windows-x64.exe dudu-android-arm64.apk"
+          files="dudu-macos-aarch64.dmg dudu-daemon-macos-aarch64.tar.gz dudu-windows-x64-setup.exe dudu-windows-x64.msi dudu-daemon-windows-x64.exe dudu-android-arm64.apk THIRD-PARTY-NOTICES.txt"
           sha256sum $files > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -307,4 +318,5 @@ jobs:
             dudu-windows-x64.msi \
             dudu-daemon-windows-x64.exe \
             dudu-android-arm64.apk \
+            THIRD-PARTY-NOTICES.txt \
             SHA256SUMS.txt

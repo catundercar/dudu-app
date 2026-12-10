@@ -18,10 +18,15 @@ const step = (job: Job, name: string) => job.steps.find(s => s.name === name)!;
 const RELEASE_FILES = [
   'dudu-macos-aarch64.dmg',
   'dudu-daemon-macos-aarch64.tar.gz',
+  'THIRD-PARTY-NOTICES.txt',
   'dudu-windows-x64-setup.exe',
   'dudu-windows-x64.msi',
   'dudu-daemon-windows-x64.exe',
   'dudu-android-arm64.apk',
+];
+const ATTACHED = [
+  'dudu-macos-aarch64.dmg', 'dudu-daemon-macos-aarch64.tar.gz', 'dudu-windows-x64-setup.exe', 'dudu-windows-x64.msi',
+  'dudu-daemon-windows-x64.exe', 'dudu-android-arm64.apk', 'THIRD-PARTY-NOTICES.txt',
 ];
 
 it('runs only for v* tags, after version, test and privacy checks', () => {
@@ -44,12 +49,12 @@ it('uploads exactly the fixed release file names to a draft release', () => {
 
   const release = jobs['draft-release'];
   expect(release.permissions).toEqual({ contents: 'write' });
-  expect(step(release, 'Write SHA256SUMS.txt').run).toContain(`files="${RELEASE_FILES.join(' ')}"`);
+  expect(step(release, 'Write SHA256SUMS.txt').run).toContain(`files="${ATTACHED.join(' ')}"`);
   const create = step(release, 'Create draft GitHub Release').run!;
   expect(create).toContain('gh release create "$GITHUB_REF_NAME" --draft');
   expect(create).not.toMatch(/--draft=false|release edit|--latest/);
   const attached = create.split(/\s+/).filter(word => /^[\w.-]+\.(dmg|gz|exe|msi|apk|txt)$/.test(word));
-  expect(attached).toEqual([...RELEASE_FILES, 'SHA256SUMS.txt']);
+  expect(attached).toEqual([...ATTACHED, 'SHA256SUMS.txt']);
 });
 
 it('signs the APK with the release key and refuses a debug-signed one', () => {
@@ -61,6 +66,16 @@ it('signs the APK with the release key and refuses a debug-signed one', () => {
   expect(android.steps.findIndex(s => s.name === 'Require the signing secrets')).toBe(1);
   expect(step(android, 'Check the APK signature').run).toContain('CN=Android Debug');
   expect(step(android, 'Remove the keystore').run).toContain('keystore.properties');
+});
+
+it('writes the third-party notices into every app bundle before building it', () => {
+  for (const [job, build] of [['build-macos', 'Build macOS app & dmg bundles'], ['build-windows', 'Build Windows NSIS and MSI installers'],
+    ['build-android', 'Build the Android APK']]) {
+    const names = jobs[job].steps.map(s => s.name);
+    const write = names.indexOf('Write third-party notices into the bundle');
+    expect(write, job).toBeGreaterThan(-1);
+    expect(write, job).toBeLessThan(names.indexOf(build));
+  }
 });
 
 it('fails the version check unless the tag matches package.json, Cargo.toml and tauri.conf.json', () => {

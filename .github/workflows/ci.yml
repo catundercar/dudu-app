@@ -71,3 +71,19 @@ jobs:
 
       - name: Stage Windows bundled runtime
         run: npm run stage:win
+
+  notices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Write third-party notices
+        run: |
+          npm run notices -- "$RUNNER_TEMP/notices.txt"
+          grep -q '^- react ' "$RUNNER_TEMP/notices.txt"
+          grep -q '^- tauri ' "$RUNNER_TEMP/notices.txt"

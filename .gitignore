@@ -16,6 +16,7 @@ src-tauri/resources/pmlib/
 src-tauri/resources/bin/
 evidence/
 src-tauri/resources/active-runtime.txt
+src-tauri/resources/THIRD-PARTY-NOTICES.txt
 src-tauri/resources/runtime-*/
 src-tauri/.runtime-stage-*/
 

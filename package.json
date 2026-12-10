@@ -16,6 +16,7 @@
     "check:tokens": "node scripts/gen-tokens.mjs --check",
     "check:styles": "node scripts/check-style-redlines.mjs --mode error",
     "check:privacy": "node scripts/check-privacy.mjs",
+    "notices": "node scripts/third-party-notices.mjs",
     "tauri": "tauri",
     "stage:win": "node scripts/stage-bundle-runtime.mjs --target windows",
     "stage:mac": "node scripts/stage-bundle-runtime.mjs --target macos",
