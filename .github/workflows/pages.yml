@@ -1,6 +1,7 @@
 name: Deploy website to GitHub Pages
 
-# Publishes the static site in site/ and nothing else.
+# Publishes the static site in site/, plus the documentation built from docs-site/
+# (VitePress, base /docs/) copied into site/docs/ at build time.
 # Needs Settings → Pages → Source = "GitHub Actions" (this workflow does not change repo settings).
 
 on:
@@ -8,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'docs-site/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -29,6 +31,24 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+
+      - name: Build documentation
+        working-directory: docs-site
+        run: |
+          npm ci
+          npm run build
+
+      - name: Copy documentation into site/docs/
+        run: |
+          rm -rf site/docs
+          cp -R docs-site/.vitepress/dist site/docs
 
       - name: Upload site/ as the Pages artifact
         uses: actions/upload-pages-artifact@v3
