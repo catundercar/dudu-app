@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
-import { buildRules, parseAddedLines, scanLines, scanPath } from '../../scripts/check-privacy.mjs';
+import os from 'node:os';
+import { describe, expect, it, vi } from 'vitest';
+import { buildRules, collectIdentity, parseAddedLines, scanLines, scanPath } from '../../scripts/check-privacy.mjs';
 
 type Hit = { rule: string; match: string; line: number };
 
@@ -30,6 +31,15 @@ describe('check-privacy rules', () => {
     expect(rulesHit(j('ip 100.', '99.1.20'))).toEqual([]);
     expect(rulesHit(j('lan 192.168.', '77.40')).map((h) => h.rule)).toEqual(['this-machine']);
     expect(rulesHit('lan 192.168.1.40 and 100.64.20.83')).toEqual([]);
+  });
+
+  it("does not treat a shared account name such as CI's runner as identity", () => {
+    const spy = vi.spyOn(os, 'userInfo').mockReturnValue({ username: 'runner' } as ReturnType<typeof os.userInfo>);
+    try {
+      expect(collectIdentity().words).not.toContain('runner');
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('flags real tailnet domains, personal mail and live-looking keys', () => {

@@ -397,15 +397,17 @@ describe('Desktop UI Redesign v2', () => {
       root.render(
         <AppProvider>
           <BoardView />
-          <BoardTokenShelf
-            lang="en"
-            tokenData={SAMPLE_TOKENS}
-            scope="__all__"
-            pms={[]}
-            expanded={true}
-            onToggleExpanded={() => undefined}
-            onSelectThread={onSelectThread}
-          />
+          <div data-testid="standalone-token-shelf">
+            <BoardTokenShelf
+              lang="en"
+              tokenData={SAMPLE_TOKENS}
+              scope="__all__"
+              pms={[]}
+              expanded={true}
+              onToggleExpanded={() => undefined}
+              onSelectThread={onSelectThread}
+            />
+          </div>
         </AppProvider>,
       );
     });
@@ -418,13 +420,16 @@ describe('Desktop UI Redesign v2', () => {
 
     // Token pulse pill and expanded shelf controls + KPIs
     expect(container.querySelector('[data-testid="board-token-pulse-btn"]')).toBeTruthy();
-    expect(container.querySelector('[data-testid="token-kpi-total"]')?.textContent).toContain('12.4M');
-    expect(container.querySelector('[data-testid="token-kpi-cost"]')?.textContent).toContain('$18.42');
-    expect(container.querySelector('[data-testid="token-kpi-cache"]')?.textContent).toContain('91.2%');
-    expect(container.querySelector('[data-testid="token-bar-chart"]')).toBeTruthy();
+    // BoardView renders its own shelf too (expanded via the stored preference), so
+    // scope the shelf assertions to the standalone one that carries SAMPLE_TOKENS.
+    const shelf = container.querySelector<HTMLElement>('[data-testid="standalone-token-shelf"]')!;
+    expect(shelf.querySelector('[data-testid="token-kpi-total"]')?.textContent).toContain('12.4M');
+    expect(shelf.querySelector('[data-testid="token-kpi-cost"]')?.textContent).toContain('$18.42');
+    expect(shelf.querySelector('[data-testid="token-kpi-cache"]')?.textContent).toContain('91.2%');
+    expect(shelf.querySelector('[data-testid="token-bar-chart"]')).toBeTruthy();
 
     // Thread click-through in breakdown list
-    const rowBtn = container.querySelector<HTMLButtonElement>(
+    const rowBtn = shelf.querySelector<HTMLButtonElement>(
       '[data-testid="token-breakdown-list"] button',
     );
     expect(rowBtn).toBeTruthy();
@@ -920,6 +925,9 @@ describe('Desktop UI Redesign v2', () => {
     expect(macRail?.style.width).toBe('82px');
 
     act(() => root.unmount());
+    // The Mac render persisted the collapsed sidebar; start the Windows render
+    // from the default (expanded) state so the toggle below collapses it.
+    window.localStorage?.clear?.();
 
     // Windows keeps compact 52px rail
     vi.spyOn(tauriBridge, 'appBootstrap').mockResolvedValue({

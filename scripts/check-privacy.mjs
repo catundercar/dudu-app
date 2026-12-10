@@ -144,8 +144,11 @@ export function collectIdentity({ cwd = process.cwd() } = {}) {
   if (publicName) allow.add(publicName); // the handle the project is published under
 
   const user = os.userInfo().username;
-  for (const t of nameTokens(user)) words.add(t);
-  if (user && user.length >= 3 && !SAFE_USERS.has(user.toLowerCase())) words.add(user.toLowerCase());
+  // Shared account names (CI's "runner", "ubuntu", ...) are ordinary words, not identity.
+  if (user && !SAFE_USERS.has(user.toLowerCase())) {
+    for (const t of nameTokens(user)) words.add(t);
+    if (user.length >= 3) words.add(user.toLowerCase());
+  }
   const home = os.homedir();
   if (home && home.split(/[\\/]/).filter(Boolean).length >= 2) literals.add(home);
 
