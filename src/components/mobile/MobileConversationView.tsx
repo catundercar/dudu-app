@@ -2375,7 +2375,7 @@ const MobileConversation: React.FC<MobileConversationViewProps> = ({
     return () => onStatusReadyChange?.(null);
   }, [onStatusReadyChange, pmStatusReady, hydratedProject]);
 
-  if (!pm && (app.loading || (app.activeProjectKey?.includes('/') && !app.remoteLoaded))) {
+  if (!pm && (app.loading || !app.projectsLoaded || (app.activeProjectKey?.includes('/') && !app.remoteLoaded))) {
     return <ConversationLoading lang={lang} />;
   }
   if (!pm || !effectivePm) {

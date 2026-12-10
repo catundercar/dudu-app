@@ -61,6 +61,7 @@ import {
   type IncomingQuotePush,
   type PendingQuoteEntry,
 } from './quoteStack';
+import { ConversationLoading } from './ConversationLoading';
 import { PmBlockedBanner } from './PmBlockedBanner';
 import { ProjectHeader } from './ProjectHeader';
 import { ProjectSearchOverlay } from './ProjectSearchOverlay';
@@ -889,6 +890,17 @@ function ProjectConversation({
       return prev;
     });
   }, []);
+
+  if (!pm && !app.projectsLoaded) {
+    return (
+      <div
+        className={className}
+        style={{ flex: 1, minWidth: 0, height: '100%', backgroundColor: 'var(--canvas)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      >
+        <ConversationLoading lang={lang} />
+      </div>
+    );
+  }
 
   if (!pm || !effectivePm) {
     return (

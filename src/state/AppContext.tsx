@@ -8,6 +8,12 @@ import React, {
   useState,
 } from 'react';
 import tauriBridge from '../bridge/tauri';
+import {
+  projectsSnapshotScope,
+  readProjectsSnapshot,
+  writeProjectsSnapshot,
+  type ProjectsSnapshot,
+} from './projectsSnapshotCache';
 import type {
   BootstrapInfo,
   CommandResult,
@@ -137,6 +143,8 @@ export interface AppContextValue {
   setupStatus: SetupStatusPayload | null;
   loading: boolean;
   remoteLoaded: boolean;
+  /** First fetch for the active host finished: an empty project list is now real. */
+  projectsLoaded: boolean;
   error: string | null;
   ledgerTick: number;
   projectLedgerTick: number;
@@ -360,6 +368,25 @@ function readBridgeActiveHostId(): string {
   return '';
 }
 
+function projectsSnapshotScopeFor(hostId: string): string {
+  const id = String(hostId ?? '').trim();
+  if (!id) return '';
+  if (id === 'local') return projectsSnapshotScope(id);
+  try {
+    if (typeof tauriBridge.listRemoteHosts === 'function') {
+      const host = tauriBridge.listRemoteHosts().find((h) => h.id === id);
+      return host ? projectsSnapshotScope(id, host.baseUrl) : '';
+    }
+  } catch {
+    /* ignore */
+  }
+  return '';
+}
+
+function readHostProjectsSnapshot(hostId: string): ProjectsSnapshot | null {
+  return readProjectsSnapshot(projectsSnapshotScopeFor(hostId));
+}
+
 // Events arriving before the next read starts share that round's result.
 // Later events can schedule another read without extending an earlier caller's wait.
 class RefreshQueue {
@@ -451,14 +478,22 @@ function resolvePmByKey(pms: PmRecord[], key: string | null | undefined): PmReco
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [activeHostId, setActiveHostId] = useState<string>(() => readBridgeActiveHostId());
+  // Cold start paints the last list this host returned; the first fetch replaces it.
+  const [initialSnapshot] = useState(() => readHostProjectsSnapshot(activeHostId));
   const [bootstrap, setBootstrap] = useState<BootstrapInfo | null>(null);
   const [projectChats, setProjectChats] = useState(() => new ProjectChatCache());
-  const [localState, setLocalState] = useState<PmStatePayload>(EMPTY_STATE);
+  const [localState, setLocalState] = useState<PmStatePayload>(
+    () => initialSnapshot?.local ?? EMPTY_STATE,
+  );
   const [remoteLoaded, setRemoteLoaded] = useState(false);
-  const [remoteStates, setRemoteStates] = useState<Record<string, PmStatePayload>>({});
+  const [localFetched, setLocalFetched] = useState(false);
+  const [remoteStates, setRemoteStates] = useState<Record<string, PmStatePayload>>(
+    () => initialSnapshot?.remote ?? {},
+  );
   const [terminalsLoaded, setTerminalsLoaded] = useState(false);
   const [terminals, setTerminals] = useState<HcTerminal[]>([]);
-  const [machines, setMachines] = useState<HcMachine[]>([]);
+  const [machines, setMachines] = useState<HcMachine[]>(() => initialSnapshot?.machines ?? []);
+  const projectsLoaded = localFetched && remoteLoaded;
   const [setupStatus, setSetupStatus] = useState<SetupStatusPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -1756,9 +1791,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const terminalQueue = useRef(new RefreshQueue());
   const remoteQueue = useRef(new RefreshQueue());
   const queuedRemoteReset = useRef(false);
+  const machinesRef = useRef<HcMachine[]>(machines);
+  machinesRef.current = machines;
   const remoteStatesRef = useRef<Record<string, PmStatePayload>>(remoteStates);
   remoteStatesRef.current = remoteStates;
   const lastRemoteFingerprintRef = useRef<string>('');
+  // Local state from a real fetch of the current host (never the cached copy).
+  const fetchedLocalRef = useRef<PmStatePayload | null>(null);
+  const lastSnapshotBodyRef = useRef<string | null>(null);
+  const persistProjectsSnapshot = useCallback(
+    (hostId: string, machinesOverride?: HcMachine[]) => {
+      const local = fetchedLocalRef.current;
+      if (!local) return;
+      lastSnapshotBodyRef.current = writeProjectsSnapshot(
+        projectsSnapshotScopeFor(hostId),
+        {
+          local,
+          remote: remoteStatesRef.current,
+          machines: machinesOverride ?? machinesRef.current,
+        },
+        lastSnapshotBodyRef.current,
+      );
+    },
+    [],
+  );
 
   const clearCoalescedRefreshTimers = useCallback(() => {
     if (ledgerStateTimerRef.current !== null) {
@@ -1789,16 +1845,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       remoteStatesRef.current = {};
       observedLatestReplyRef.current = {};
       lastRemoteFingerprintRef.current = '';
+      fetchedLocalRef.current = null;
+      lastSnapshotBodyRef.current = null;
+      const snapshot = readHostProjectsSnapshot(nextHostId);
+      remoteStatesRef.current = snapshot?.remote ?? {};
+      machinesRef.current = snapshot?.machines ?? [];
       setProjectChats(new ProjectChatCache());
       clearTranscriptConversationCache();
       setLoading(true);
       setRemoteLoaded(false);
-      setLocalState(EMPTY_STATE);
+      setLocalFetched(false);
+      setLocalState(snapshot?.local ?? EMPTY_STATE);
       deferredWorkbenchEventsRef.current = [];
-      setRemoteStates({});
+      setRemoteStates(snapshot?.remote ?? {});
       setTerminals([]);
       setTerminalsLoaded(false);
-      setMachines([]);
+      setMachines(snapshot?.machines ?? []);
       setBootstrap(null);
       setError(null);
       refreshingLocal.current = false;
@@ -1850,7 +1912,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               if (isStaleHost()) return;
               if (state && Array.isArray(state.pms) && Array.isArray(state.tasks)) {
                 setLocalState(state);
+                setLocalFetched(true);
                 setError(null);
+                fetchedLocalRef.current = state;
+                persistProjectsSnapshot(reqHostId);
               }
             } catch (err) {
               if (isStaleHost()) return;
@@ -1877,7 +1942,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshingLocalPromise.current = runLoop;
       await runLoop;
     },
-    [syncHostEpochIfChanged, readActiveHostId],
+    [syncHostEpochIfChanged, readActiveHostId, persistProjectsSnapshot],
   );
 
   const refreshLocalState = useCallback(
@@ -1918,9 +1983,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, delayMs);
   };
 
-  const machinesRef = useRef<HcMachine[]>(machines);
-  machinesRef.current = machines;
-
   const refreshBootstrap = useCallback(async () => {
     const { hostId: reqHostId, epoch: reqEpoch } = syncHostEpochIfChanged();
     try {
@@ -1956,7 +2018,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setTerminals(normalizeHcList(res.terminals) as unknown as HcTerminal[]);
             setTerminalsLoaded(true);
           }
-          if (Array.isArray(res.machines)) setMachines(res.machines);
+          if (Array.isArray(res.machines)) {
+            setMachines(res.machines);
+            persistProjectsSnapshot(reqHostId, res.machines);
+          }
         } catch {
           /* hc may not be running yet */
         } finally {
@@ -1971,7 +2036,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       });
     },
-    [syncHostEpochIfChanged, readActiveHostId],
+    [syncHostEpochIfChanged, readActiveHostId, persistProjectsSnapshot],
   );
 
   const refreshTerminals = useCallback(
@@ -2044,6 +2109,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
             remoteStatesRef.current = next;
             setRemoteStates(next);
+            persistProjectsSnapshot(reqHostId);
             const nextFingerprint = computeRemoteStatesFingerprint(next);
             if (shouldReset || nextFingerprint !== lastRemoteFingerprintRef.current) {
               lastRemoteFingerprintRef.current = nextFingerprint;
@@ -2057,7 +2123,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       });
     },
-    [syncHostEpochIfChanged, readActiveHostId],
+    [syncHostEpochIfChanged, readActiveHostId, persistProjectsSnapshot],
   );
 
   const refreshSetup = useCallback(async () => {
@@ -2744,6 +2810,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setupStatus,
       loading,
       remoteLoaded,
+      projectsLoaded,
       error,
       ledgerTick,
       projectLedgerTick,
@@ -2855,6 +2922,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setupStatus,
       loading,
       remoteLoaded,
+      projectsLoaded,
       error,
       ledgerTick,
       projectLedgerTick,

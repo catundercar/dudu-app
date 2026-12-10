@@ -1598,6 +1598,7 @@ html[data-theme="paper"] #root {
   .conversation-loading-lines i,
   .m-skeleton-bar,
   .m-skeleton-dot,
+  .sidebar-project-skeleton i,
   .m-conv-search-bar {
     animation: none !important;
   }
@@ -1666,6 +1667,42 @@ html[data-theme="paper"] #root {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.sidebar-project-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-project-skeleton-row {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+}
+
+.sidebar-project-skeleton i {
+  display: block;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--raised);
+  animation: skeleton-pulse 1.5s ease-in-out infinite;
+}
+
+.sidebar-project-skeleton i:first-child {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+}
+
+.sidebar-project-skeleton-row:nth-child(2) i {
+  animation-delay: 140ms;
+}
+
+.sidebar-project-skeleton-row:nth-child(3) i {
+  animation-delay: 280ms;
 }
 
 .m-project-skeleton-list {
