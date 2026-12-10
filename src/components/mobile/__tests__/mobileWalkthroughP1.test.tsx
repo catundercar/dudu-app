@@ -29,6 +29,9 @@ const type = (el: HTMLElement, value: string) => act(async () => {
 });
 
 beforeEach(() => {
+  // The app caches the last project list per host; start each test without it.
+  localStorage.clear();
+  sessionStorage.clear();
   view = document.createElement('div');
   document.body.append(view);
   root = createRoot(view);
