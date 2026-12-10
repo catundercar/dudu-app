@@ -236,27 +236,48 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
       }
     };
 
-    const resetDrawerInlineStyles = () => {
-      const layer = drawerLayerRef.current;
-      const scrim = drawerScrimRef.current;
-      const panel = drawerPanelRef.current;
-      if (layer) {
-        layer.style.pointerEvents = '';
-        delete layer.dataset.gestureDragging;
-      }
+    /**
+     * Hands a gesture proxy surface (scrim + panel) back to its CSS resting state *instantly*.
+     * Clearing the inline transform/opacity while the CSS transition is active would animate the
+     * proxy out over the real sidebar/workbench that just took its place (a visible flash), so
+     * the transition is disabled, the new state is flushed with a forced reflow, and only then
+     * is the CSS transition handed back.
+     */
+    const snapToRest = (scrim: HTMLElement | null, panel: HTMLElement | null) => {
+      if (scrim) scrim.style.transition = 'none';
+      if (panel) panel.style.transition = 'none';
       if (scrim) {
-        scrim.style.transition = '';
         scrim.style.opacity = '';
         scrim.style.willChange = '';
       }
       if (panel) {
-        panel.style.transition = '';
         panel.style.transform = '';
         panel.style.willChange = '';
         panel.style.boxShadow = '';
-        if (savedDrawerPanelWidth !== null) {
-          panel.style.width = savedDrawerPanelWidth;
-        }
+      }
+      // Force style/layout flush so the resting values apply without a transition.
+      void (panel ?? scrim)?.offsetWidth;
+      if (scrim) scrim.style.transition = '';
+      if (panel) panel.style.transition = '';
+    };
+
+    /**
+     * @param restingOpen When the gesture is about to commit a drawer state change, the
+     *   `data-open` the drawer will rest in. Set before snapping so CSS already shows the final
+     *   state instead of the previous one until React re-renders.
+     */
+    const resetDrawerInlineStyles = (restingOpen?: boolean) => {
+      const layer = drawerLayerRef.current;
+      const scrim = drawerScrimRef.current;
+      const panel = drawerPanelRef.current;
+      if (layer) {
+        if (restingOpen !== undefined) layer.dataset.open = restingOpen ? 'true' : 'false';
+        layer.style.pointerEvents = '';
+        delete layer.dataset.gestureDragging;
+      }
+      snapToRest(scrim, panel);
+      if (panel && savedDrawerPanelWidth !== null) {
+        panel.style.width = savedDrawerPanelWidth;
       }
       savedDrawerPanelWidth = null;
     };
@@ -270,19 +291,9 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
         layer.dataset.open = 'false';
         delete layer.dataset.gestureDragging;
       }
-      if (scrim) {
-        scrim.style.transition = '';
-        scrim.style.opacity = '';
-        scrim.style.willChange = '';
-      }
-      if (panel) {
-        panel.style.transition = '';
-        panel.style.transform = '';
-        panel.style.willChange = '';
-        panel.style.boxShadow = '';
-        if (savedRightRevealPanelWidth !== null) {
-          panel.style.width = savedRightRevealPanelWidth;
-        }
+      snapToRest(scrim, panel);
+      if (panel && savedRightRevealPanelWidth !== null) {
+        panel.style.width = savedRightRevealPanelWidth;
       }
       savedRightRevealPanelWidth = null;
     };
@@ -623,12 +634,12 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
 
       const finalizeCommit = () => {
         if (kind === 'left-drawer-open') {
-          resetDrawerInlineStyles();
+          resetDrawerInlineStyles(commit);
           if (commit) st.openLeftDrawer();
           return;
         }
         if (kind === 'left-drawer-close') {
-          resetDrawerInlineStyles();
+          resetDrawerInlineStyles(!commit);
           if (commit) st.closeLeftDrawer();
           return;
         }
@@ -806,7 +817,7 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
           const flushDrawerReset = () => {
             deferredDrawerResetHandle = null;
             if (phase !== 'dragging') {
-              resetDrawerInlineStyles();
+              resetDrawerInlineStyles(true);
             }
           };
           if (typeof requestAnimationFrame === 'function') {

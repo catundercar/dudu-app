@@ -655,6 +655,71 @@ describe('iPad interactive 1:1 sidebar & workbench gestures integration', () => 
     expectOverlaysAtRest();
   });
 
+  it('snaps gesture proxy panels to rest without a CSS transition on commit (no flash over the real column)', async () => {
+    const shell = await mountIpadMiniLandscape();
+    const inlineSidebar = container!.querySelector<HTMLElement>('[data-testid="sidebar-inline-aside"]')!;
+    const drawerPanel = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer-panel"]')!;
+    const revealPanel = container!.querySelector<HTMLElement>(
+      '[data-testid="adaptive-right-workbench-reveal-panel"]',
+    )!;
+
+    // Records every inline style state the element goes through.
+    const recordStyleStates = (el: HTMLElement) => {
+      const states: string[] = [];
+      const mo = new MutationObserver((records) => {
+        for (const r of records) states.push(r.oldValue ?? '');
+      });
+      mo.observe(el, { attributes: true, attributeFilter: ['style'], attributeOldValue: true });
+      return () => {
+        mo.takeRecords().forEach((r) => states.push(r.oldValue ?? ''));
+        mo.disconnect();
+        states.push(el.getAttribute('style') ?? '');
+        return states;
+      };
+    };
+    // The first state where the gesture transform is gone must have transitions disabled.
+    const expectSnappedWithoutTransition = (states: string[]) => {
+      const dragIdx = states.findIndex((st) => st.includes('translate3d('));
+      expect(dragIdx).toBeGreaterThanOrEqual(0);
+      const restIdx = states.findIndex((st, i) => i > dragIdx && !st.includes('transform'));
+      expect(restIdx).toBeGreaterThan(dragIdx);
+      expect(states[restIdx]).toContain('transition: none');
+      expect(states[states.length - 1]).not.toContain('transform');
+      expect(states[states.length - 1]).not.toContain('transition');
+    };
+
+    // Right-edge pull-in commit -> reveal proxy must not slide out over the real workbench
+    let stop = recordStyleStates(revealPanel);
+    await act(async () => {
+      dispatchSwipe(shell, [
+        { x: 1120, y: 320, t: 1000 },
+        { x: 1040, y: 321, t: 1040 },
+        { x: 900, y: 322, t: 1080 },
+      ]);
+    });
+    await waitMs(320);
+    await flush();
+    expect(
+      container!.querySelector<HTMLElement>('[data-testid="split-workbench-aside"]')!.dataset.panelOpen,
+    ).toBe('true');
+    expectSnappedWithoutTransition(stop());
+
+    // Left-edge pull-in commit -> drawer proxy must not slide out over the restored inline sidebar
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('true');
+    stop = recordStyleStates(drawerPanel);
+    await act(async () => {
+      dispatchSwipe(shell, [
+        { x: 16, y: 300, t: 2000 },
+        { x: 70, y: 302, t: 2050 },
+        { x: 140, y: 303, t: 2110 },
+      ]);
+    });
+    await waitMs(320);
+    await flush();
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('false');
+    expectSnappedWithoutTransition(stop());
+  });
+
   it('keeps resting drawer visuals in CSS keyed on data-open (not React inline styles)', async () => {
     await mountIpadMiniLandscape();
     const drawer = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer"]')!;
