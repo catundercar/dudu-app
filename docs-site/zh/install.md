@@ -1,6 +1,6 @@
 # 安装
 
-安装包附在每个 [GitHub Release](https://github.com/catundercar/dudu-app/releases) 上。[下载页](https://getdudu.app/download/) 始终链接到最新版本。
+安装包附在每个 [GitHub Release](https://github.com/catundercar/dudu-app/releases) 上。[下载页](https://getdudu.app/zh/download/) 始终链接到最新版本。
 
 | 平台 | 文件 |
 | --- | --- |

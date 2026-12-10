@@ -105,6 +105,9 @@ export default defineConfig({
     ['link', { rel: 'icon', type: 'image/png', href: '/docs/favicon.png' }],
     ['link', { rel: 'apple-touch-icon', href: '/docs/icon.png' }],
     ['meta', { name: 'theme-color', content: '#0a0a0c' }],
+    // Shared with the website: opens /docs/zh/ for browsers that prefer Chinese
+    // and remembers a language picked from the menu (site/assets/lang.js).
+    ['script', { src: '/assets/lang.js' }],
   ],
   sitemap: { hostname: `${SITE}/docs/` },
   themeConfig: {
@@ -175,7 +178,7 @@ export default defineConfig({
         nav: [
           { text: '首页', link: `${SITE}/zh/`, target: '_self' },
           { text: '文档', link: '/zh/' },
-          { text: '下载', link: `${SITE}/download/`, target: '_self' },
+          { text: '下载', link: `${SITE}/zh/download/`, target: '_self' },
         ],
         sidebar: sidebarZh(),
         editLink: {

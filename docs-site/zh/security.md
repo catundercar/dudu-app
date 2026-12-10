@@ -35,7 +35,7 @@
 
 ## 未签名的安装包
 
-macOS 和 Windows 安装包目前没有代码签名。请只从[下载页](https://getdudu.app/download/)或 [GitHub Releases](https://github.com/catundercar/dudu-app/releases) 下载，并[核对校验和](./install#核对下载文件)。
+macOS 和 Windows 安装包目前没有代码签名。请只从[下载页](https://getdudu.app/zh/download/)或 [GitHub Releases](https://github.com/catundercar/dudu-app/releases) 下载，并[核对校验和](./install#核对下载文件)。
 
 ## 报告漏洞
 
