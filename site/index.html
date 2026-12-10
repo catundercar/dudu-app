@@ -40,20 +40,22 @@
 
   <main class="home">
     <section class="intro wrap">
-      <h1>dudu splits a coding task across Claude Code, Codex and Antigravity, and runs them on your own computer.</h1>
-      <p>You talk to one coordinator. It reads the repository, breaks the work into threads and gives each thread to an agent. The agents work at the same time, each on its own branch. When one of them needs a decision, the question shows up on the desktop and on your phone, and you can answer it on either. Changes wait as diffs until you have read them.</p>
-      <div class="actions">
+      <h1>One chat to run <span class="nb">Claude Code</span>, Codex and Antigravity together</h1>
+      <p class="lede">Describe the change once. dudu splits it into threads, runs them side by side on your own computer, and sends the questions that need you to your Mac and your phone.</p>
+      <div class="cta">
         <a class="button primary needs-release" href="/download/">Download for macOS <small class="version"></small></a>
         <a class="button primary no-release" href="https://github.com/catundercar/dudu-app/releases">First release coming soon</a>
-        <a class="button" href="/download/">Windows and other downloads</a>
-        <a class="button" href="/docs/">Docs</a>
+        <nav class="quiet"><a href="/download/">Windows and other platforms</a><a href="/docs/">Documentation</a><a href="https://github.com/catundercar/dudu-app">Source code</a></nav>
       </div>
-      <p class="fine">Free, MIT licensed. macOS on Apple Silicon and Windows 10/11. Source on <a href="https://github.com/catundercar/dudu-app">GitHub</a>.</p>
+      <p class="fine">Free and open source under the MIT license.</p>
     </section>
 
-    <figure class="wrap wide">
-      <img src="/assets/screens/mac-40.jpg" width="1380" height="860" alt="dudu on Mac: the coordinator has split a request into three threads, and one of them is waiting on a question card with a recommended option.">
-      <figcaption>The coordinator has split a request into three threads. One of them is waiting on a question. All screenshots on this page come from a demo project.</figcaption>
+    <figure class="wrap duo">
+      <div class="stage">
+        <img class="mac" src="/assets/screens/mac-40.jpg" width="1380" height="860" alt="dudu on Mac: the coordinator has split a request into three threads, and one of them is waiting on a question card with a recommended option.">
+        <img class="iphone" src="/assets/screens/iphone-inbox.jpg" width="600" height="1304" alt="The same question in the dudu inbox on iPhone, with the recommended option first.">
+      </div>
+      <figcaption>Codex has a question. It shows up on the Mac and on the iPhone at the same moment. (Screenshots from a demo project.)</figcaption>
     </figure>
 
     <section class="wrap prose" id="example">

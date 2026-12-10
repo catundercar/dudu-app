@@ -76,20 +76,22 @@ def page(slug, title, desc, main, release_js=False):
 
 HOME = f"""  <main class="home">
     <section class="intro wrap">
-      <h1>dudu 把一个编码任务拆开，分给 Claude Code、Codex 和 Antigravity，在你自己的电脑上同时做。</h1>
-      <p>你只跟一个协调者对话。它先读代码，再把活拆成几条线程，每条交给一个代理，各自在自己的分支上同时进行。哪条线程遇到需要你拿主意的事，问题会同时出现在电脑和手机上，在哪边回答都行。改动都以 diff 的形式留着，等你看过再说。</p>
-      <div class="actions">
+      <h1>一个对话，让 <span class="nb">Claude Code</span>、Codex 和 Antigravity 一起写代码</h1>
+      <p class="lede">需求说一次就行。dudu 把它拆成几条线程，在你自己的电脑上同时跑；需要你拿主意的问题，会发到你的 Mac 和手机上。</p>
+      <div class="cta">
         <a class="button primary needs-release" href="/zh/download/">下载 macOS 版 <small class="version"></small></a>
-        <a class="button primary no-release" href="{GH}/releases">首个版本即将发布</a>
-        <a class="button" href="/zh/download/">Windows 及其他下载</a>
-        <a class="button" href="/docs/zh/">文档</a>
+        <a class="button primary no-release" href="https://github.com/catundercar/dudu-app/releases">首个版本即将发布</a>
+        <nav class="quiet"><a href="/zh/download/">Windows 及其他平台</a><a href="/docs/zh/">文档</a><a href="https://github.com/catundercar/dudu-app">源代码</a></nav>
       </div>
-      <p class="fine">免费，MIT 许可。支持 Apple 芯片的 macOS 和 Windows 10/11。源码在 <a href="{GH}">GitHub</a>。</p>
+      <p class="fine">免费开源，MIT 许可。</p>
     </section>
 
-    <figure class="wrap wide">
-      <img src="/assets/screens/mac-40.jpg" width="1380" height="860" alt="Mac 上的 dudu：协调者把一个需求拆成三条线程，其中一条正等着一张问题卡片的回答，卡片上标出了推荐选项。">
-      <figcaption>协调者把一个需求拆成了三条线程，其中一条在等你回答问题。本页截图都来自一个演示项目。</figcaption>
+    <figure class="wrap duo">
+      <div class="stage">
+        <img class="mac" src="/assets/screens/mac-40.jpg" width="1380" height="860" alt="Mac 上的 dudu：协调者把一个需求拆成三条线程，其中一条正等着一张问题卡片的回答，卡片上标出了推荐选项。">
+        <img class="iphone" src="/assets/screens/iphone-inbox.jpg" width="600" height="1304" alt="iPhone 上 dudu 的收件箱里是同一个问题，推荐选项排在第一。">
+      </div>
+      <figcaption>Codex 提了一个问题，它同时出现在 Mac 和 iPhone 上。（截图来自演示项目。）</figcaption>
     </figure>
 
     <section class="wrap prose" id="example">
