@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import tauriBridge from '../../../bridge/tauri';
 import type { PmStatePayload, QuickSessionRecord } from '../../../bridge/types';
-import { QUICK_IDLE_PENDING_GRACE_MS } from '../../../domain';
+import { QUICK_IDLE_PENDING_GRACE_MS, saveQuickPrefs } from '../../../domain';
 import { AppProvider } from '../../../state/AppContext';
 import {
   clearMobileProjectEventsCache,
@@ -75,6 +75,8 @@ describe('iOS Mobile No Workspace full flow', () => {
   beforeEach(() => {
     container = document.createElement('div');
     document.body.appendChild(container);
+    // Real Storage (Node 22 jsdom) persists across tests; start each one clean.
+    window.localStorage?.clear();
     resetMobileHostAdapterStore();
     clearMobileProjectEventsCache();
     clearMobileWorkbenchCache();
@@ -939,7 +941,9 @@ describe('iOS Mobile No Workspace full flow', () => {
     expect(wbTempSection).not.toBeNull();
     expect(wbTempSection.textContent).toContain('排查移动端滚动卡顿');
 
-    // Tap 1-tap New Temp Session -> opens MobileQuickListView with project-alpha pre-linked
+    // Tap 1-tap New Temp Session -> opens MobileQuickListView with project-alpha pre-linked,
+    // even when the host remembers a different (remote) quick machine from an earlier session.
+    saveQuickPrefs({ machine: 'dev' }, 'host-1');
     await act(async () => {
       (container.querySelector('[data-testid="mobile-project-new-temp-session-btn"]') as HTMLButtonElement).click();
     });

@@ -176,9 +176,12 @@ export const MobileQuickCreateComposer: React.FC<MobileQuickCreateComposerProps>
 
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
+  // Seed with the prefilled machine so the remembered one never renders first: otherwise the
+  // project-validity effect below sees a mismatched machine and drops initialProjectSlug.
   const { machine: selectedMachine, chooseMachine } = useQuickMachine(
     projectChats.hostId,
     machines,
+    initialMachine,
   );
   const [selectedPresetId, setSelectedPresetId] = useState<string>(() => readQuickPrefs().presetId);
   const [selectedProjectSlug, setSelectedProjectSlug] = useState<string>(() =>
