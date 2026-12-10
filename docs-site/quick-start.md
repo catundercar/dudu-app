@@ -1,0 +1,62 @@
+# Quick start
+
+This walks you from a fresh install to your first request. It assumes you have [installed dudu](./install) and at least one [coding agent](./agents).
+
+## Environment Setup
+
+On first launch dudu checks its runtime. If something is missing, the **Environment Setup & Dependencies** dialog opens on its own. It has three rows:
+
+| Row | What it checks | If it is missing |
+| --- | --- | --- |
+| **Python 3.9+ & pmlib** | A Python 3.9 or later that can load `pmlib` | **Install** downloads a standalone Python 3.12 (macOS: python-build-standalone from GitHub; Windows: the python.org embeddable zip) |
+| **Git** | `git` on your machine. Needed for project folders and the diff views | **Install** runs `xcode-select --install` on macOS; on Windows it tries `winget install Git.Git`, then falls back to MinGit from GitHub |
+| **hc Terminal Engine** | Herdr Core (`hc`), which runs agent terminals | **Install** installs the core bundled with dudu, or **Update** when your core is too old |
+
+Release builds bundle Python, `pmlib` and Herdr Core, so these rows usually show **Bundled** or **Ready**. Click **Re-check** after installing something yourself, and **Done** to close. Once closed, the dialog does not open on its own again; reopen it from **Machines** (bottom of the sidebar) → **Env**.
+
+On Windows, when the terminal engine is not ready, the dialog also offers **Connect Windows to Mac / Linux Host (Recommended)**: instead of running agents on Windows, you can [pair this computer with another dudu host](./mobile#another-computer-as-a-client).
+
+## Set up PM
+
+The coordinator is a coding agent that runs with the **PM skill**. dudu installs that skill for you:
+
+1. Click the setup pill at the bottom right of the sidebar (it reads **Set up** until the skill is installed), or open the **Projects** board.
+2. On the **Set up PM** card, check which agents dudu found (Claude Code, Codex, pi). An agent shows **detected** when its folder (`~/.claude`, `~/.codex`, `~/.pi/agent`) exists.
+3. Click **Set up PM**. dudu copies the PM skill into those agents' skill folders and adds their hooks.
+
+The pill then reads **Ready**. When a newer skill ships with dudu, it reads **Update** and the board offers **Update Skill & Hooks**.
+
+## Create a project
+
+1. Click **+** next to **Projects** in the sidebar (**New project**).
+2. Fill in the dialog:
+   - **Project name**: required, up to 80 characters. Adding a folder fills it in from the folder name.
+   - **Workspace folders** (optional): one or more folders the project works in. Use **Browse…** or type a path and click **Add**. A project with no folder is fine.
+   - **Coordinator agent**: which agent runs the coordinator (Claude, agy, Codex, pi, Gemini or OpenCode).
+   - **Model (optional)**: pick a preset or type a model ID; leave it blank for the agent's default.
+   - **Target machine**: only shown if you have [remote machines](./remote-machines).
+3. Click **Create** (<kbd>⌘</kbd> <kbd>↵</kbd>).
+
+dudu starts the coordinator in the background (through herdr-core) and opens the project conversation.
+
+## Send your first request
+
+Type in the composer at the bottom ("Message the *project* coordinator…") and press <kbd>Enter</kbd>. <kbd>Shift</kbd> + <kbd>Enter</kbd> adds a new line.
+
+The buttons under the composer:
+
+- **Attach** (paperclip): attach files. You can also drop files on the composer or paste a screenshot.
+- **@**: mention a repository file, a Library document or a memory.
+- **#**: reference a thread by number or title.
+- **/**: slash commands (`/advisor`, `/advise <question>`).
+
+Your message shows its delivery state (**Sending…**, **Queued**, **Delivered**, **Read**). While the coordinator is working, a stop button lets you **Stop current turn**.
+
+## Follow the work
+
+- The coordinator replies in the conversation and dispatches **threads**. Each thread appears as a row under its message and in the **Threads** panel on the right (toggle it with <kbd>⌘</kbd> <kbd>\\</kbd>).
+- When something needs you, a **question card** appears. Click an option, or **Answer in your own words…**. The bell in the project header steps through everything waiting for you.
+- Open a thread to see its **Conversation**, **Log** and **Changes**. Changes is the thread's diff.
+- If the coordinator's terminal stops on an interactive prompt (a permission check, folder trust, login, an update notice), a banner explains what it is waiting for and offers buttons such as **Confirm / Allow**, **Cancel (Esc)** or **Open terminal**.
+
+Next: learn the rest of [the desktop app](./desktop), or [pair your phone](./mobile).
