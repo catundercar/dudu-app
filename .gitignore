@@ -21,3 +21,8 @@ src-tauri/.runtime-stage-*/
 
 # Local privacy blocklist for scripts/check-privacy.mjs
 .privacy-blocklist.local
+
+# Docs site (VitePress): build output and cache; CI copies dist to site/docs/
+docs-site/.vitepress/dist/
+docs-site/.vitepress/cache/
+site/docs/

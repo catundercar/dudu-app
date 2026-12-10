@@ -1,0 +1,100 @@
+/* Colours follow site/assets/site.css (the app's graphite theme). */
+:root,
+.dark {
+  --vp-font-family-base: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --vp-font-family-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
+
+  --vp-c-bg: #0a0a0c;
+  --vp-c-bg-alt: #101013;
+  --vp-c-bg-elv: #17171c;
+  --vp-c-bg-soft: #17171c;
+
+  --vp-c-border: #25252c;
+  --vp-c-divider: rgba(255, 255, 255, 0.068);
+  --vp-c-gutter: #000;
+
+  --vp-c-text-1: #f3f3f6;
+  --vp-c-text-2: #9898a2;
+  --vp-c-text-3: #5e5e68;
+
+  --vp-c-default-soft: #222228;
+
+  --vp-c-brand-1: #5e9eff;
+  --vp-c-brand-2: #7cb1ff;
+  --vp-c-brand-3: #5e9eff;
+  --vp-c-brand-soft: rgba(94, 158, 255, 0.14);
+
+  --vp-c-tip-1: #5e9eff;
+  --vp-c-tip-soft: rgba(94, 158, 255, 0.1);
+  --vp-c-warning-1: #e5993e;
+  --vp-c-warning-soft: rgba(229, 153, 62, 0.12);
+
+  --vp-code-bg: #222228;
+  --vp-code-block-bg: #101013;
+  --vp-code-color: #f3f3f6;
+
+  --vp-nav-bg-color: rgba(10, 10, 12, 0.82);
+  --vp-sidebar-bg-color: #0a0a0c;
+  --vp-local-nav-bg-color: #0a0a0c;
+
+  --vp-button-brand-bg: #f3f3f6;
+  --vp-button-brand-text: #0a0a0c;
+  --vp-button-brand-hover-bg: #ffffff;
+  --vp-button-brand-hover-text: #0a0a0c;
+
+  --vp-custom-block-tip-border: transparent;
+  --vp-custom-block-warning-border: transparent;
+}
+
+.VPNav .VPNavBar:not(.home.top) .content-body,
+.VPNavBar.has-sidebar .content-body {
+  backdrop-filter: saturate(160%) blur(12px);
+}
+
+.vp-doc a {
+  text-decoration: none;
+}
+.vp-doc a:hover {
+  text-decoration: underline;
+}
+
+.vp-doc :not(pre) > code {
+  border: 1px solid #25252c;
+  border-radius: 6px;
+  padding: 0.1em 0.4em;
+}
+
+.vp-doc div[class*='language-'] {
+  border: 1px solid #25252c;
+  border-radius: 8px;
+}
+
+.vp-doc img {
+  border: 1px solid #25252c;
+  border-radius: 12px;
+  margin: 16px 0;
+}
+
+/* Phone screenshots side by side, narrow. */
+.vp-doc .shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.vp-doc .shots img {
+  width: calc(50% - 8px);
+  max-width: 240px;
+  margin: 0;
+}
+
+.vp-doc kbd {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.85em;
+  border: 1px solid #25252c;
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  padding: 0 0.35em;
+  background: #17171c;
+}
