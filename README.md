@@ -102,3 +102,5 @@ See [SECURITY.md](SECURITY.md) for the gateway's network model and how to report
 [MIT](LICENSE) © 2026 catundercar
 
 Release builds bundle Herdr Core, licensed under Apache-2.0; its `LICENSE` and `THIRD-PARTY-NOTICES` ship next to it inside the app (`Resources/resources/<runtime>/herdr-core/`).
+
+Every app also ships `THIRD-PARTY-NOTICES.txt` with the licence texts of the npm packages, Rust crates and Android libraries it includes (`npm run notices` writes it to `src-tauri/resources/`; release builds do this before bundling). Each GitHub release has a copy too.
