@@ -13,6 +13,8 @@
     .then(function (rel) {
       if (!rel) { root.dataset.release = 'none'; return; }
       root.dataset.release = 'out';
+      var assets = (rel.assets || []).map(function (a) { return a.name; });
+      if (assets.indexOf('dudu-android-arm64.apk') !== -1) root.dataset.apk = 'yes';
       document.querySelectorAll('.version').forEach(function (el) { el.textContent = rel.tag_name; });
     })
     .catch(function () { /* offline or rate-limited: keep the links as they are */ });

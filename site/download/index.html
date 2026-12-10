@@ -104,6 +104,17 @@ Select-String dudu-windows-x64-setup.exe .\SHA256SUMS.txt</code></pre>
       </ol>
       <p>SmartScreen shows this warning for new, unsigned apps that few people have downloaded yet. If your organization blocks unsigned apps, ask your administrator, or build dudu from source.</p>
 
+      <section class="needs-apk">
+      <h2>Android</h2>
+      <p>The Android app is a phone client, like the iPhone app: it connects to dudu running on your Mac, Windows PC or a <a href="/docs/daemon">headless daemon</a>. It needs Android 7.0 or later on a 64-bit ARM phone (almost every phone from the last several years).</p>
+      <p><a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-android-arm64.apk">Download APK</a></p>
+      <ol>
+        <li>Open the downloaded <code>dudu-android-arm64.apk</code>. Android asks you to allow installs from your browser or file manager the first time; allow it, then tap <strong>Install</strong>.</li>
+        <li>Pair it: paste the <code>dudu://pair</code> link from the desktop app, or type the address and the 8-digit code. The Android app has no QR scanner and does not discover hosts on the local network yet.</li>
+      </ol>
+      <p>The APK is not on Google Play. It is signed with the dudu release key, so later versions install over it; its checksum is in <code>SHA256SUMS.txt</code>.</p>
+      </section>
+
       <h2>iPhone and iPad</h2>
       <p>The phone and tablet clients connect to dudu running on your Mac. In the Mac app, click <strong>Daemon</strong> (or <strong>iOS</strong>) at the bottom of the sidebar to start pairing; the phone or tablet joins with a one-time 8-digit code. The iPhone and iPad apps are not in the App Store yet; for now you build them from source with Xcode, as the <a href="/docs/">docs</a> explain.</p>
 
