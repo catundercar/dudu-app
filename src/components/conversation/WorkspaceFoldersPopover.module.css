@@ -1,0 +1,257 @@
+.popover {
+  position: absolute;
+  top: 34px;
+  left: 0;
+  width: 448px;
+  max-width: calc(100vw - 32px);
+  padding: var(--space-lg);
+  border-radius: var(--radius-card);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  color: var(--foreground);
+}
+
+.popoverPortaled {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 80;
+  overflow-y: auto;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.headerLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.title {
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+
+.subtitle {
+  font-size: var(--font-size-xs);
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.emptyRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-height: 38px;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-lg);
+  background-color: var(--tonal-well);
+  color: var(--dim);
+  font-size: var(--font-size-md);
+}
+
+.folderRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 34px;
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-lg);
+  background-color: var(--tonal-well);
+  min-width: 0;
+}
+
+.folderIcon {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.folderIconMissing {
+  color: var(--blocked);
+}
+
+.aliasBtn {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  max-width: 120px;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-sm);
+  background-color: var(--tonal-pill-muted);
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease;
+}
+
+.aliasBtn:hover {
+  background-color: var(--hover);
+}
+
+.aliasText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aliasEditWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-shrink: 0;
+}
+
+.aliasInputBox {
+  width: 118px;
+}
+
+.pathText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+}
+
+.pathTextMissing {
+  color: var(--blocked);
+}
+
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xxs);
+  flex-shrink: 0;
+}
+
+.confirmBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-lg);
+  background-color: var(--status-blocked-bg);
+  color: var(--foreground);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-compact);
+}
+
+.confirmText {
+  flex: 1;
+  min-width: 0;
+}
+
+.confirmActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-shrink: 0;
+}
+
+.addForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border-radius: var(--radius-lg);
+  background-color: var(--tonal-well);
+  border: 1px solid var(--border-subtle);
+}
+
+.addFormRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.addPathField {
+  flex: 1;
+  min-width: 0;
+}
+
+.addAliasField {
+  width: 140px;
+  flex-shrink: 0;
+}
+
+.monoInput {
+  font-family: var(--font-mono);
+}
+
+.errorBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-lg);
+  background-color: var(--status-blocked-bg);
+  color: var(--blocked);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-compact);
+}
+
+.errorText {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding-top: var(--space-xxs);
+}
+
+.footerHint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--dim);
+}
+
+.footerButtons {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-shrink: 0;
+}
+
+.copiedIcon {
+  color: var(--done);
+}

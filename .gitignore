@@ -1,0 +1,23 @@
+node_modules
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/build/
+*.apk
+*.aab
+*.keystore
+*.jks
+.DS_Store
+*.log
+src-tauri/resources/python/
+src-tauri/resources/pmlib/
+src-tauri/resources/bin/
+evidence/
+src-tauri/resources/active-runtime.txt
+src-tauri/resources/runtime-*/
+src-tauri/.runtime-stage-*/
+
+# Local privacy blocklist for scripts/check-privacy.mjs
+.privacy-blocklist.local

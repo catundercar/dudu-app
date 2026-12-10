@@ -1,0 +1,14 @@
+{
+  "dudu_commit": "28d9b46ffc790d2d8a78470806cd76b0904713a8",
+  "source_sha": "f522c6bcb1a97b380290d0af4c87cb0a810b14051572d7a4127636f4a37c75b9",
+  "capabilities": ["advisor", "task_archive"],
+  "skill": {
+    "commit": "28d9b46ffc790d2d8a78470806cd76b0904713a8",
+    "payload_sha256": "f6d0a6b581cd6bfa0b2d21db076806288649903d890fb4b4ffe96df4e836c0c6"
+  },
+  "standalone": {
+    "commit": "c844ebc0a6139beb575c01b49531081420d4ad5c",
+    "payload_sha256": "a14c936b77d8dc08a8b83504614296879950df5607b9a6c896316400646d4f83",
+    "archive_sha256": "d3aec40bf480a76a6a5764bec7d59b064b6f78518d0a586999e1f3b84ebdb25b"
+  }
+}

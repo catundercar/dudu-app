@@ -1,0 +1,84 @@
+.card {
+  padding: 9px var(--space-lg);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.mobileCard {
+  padding-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--m-line, var(--border-subtle));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.chip {
+  padding: 3px var(--space-md);
+  border-radius: var(--radius-md);
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--font-size-sm);
+  color: var(--foreground);
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    border-color var(--motion-fast) var(--ease-craft);
+}
+
+.chip:hover:not(:disabled) {
+  background-color: var(--raised);
+  border-color: var(--accent);
+}
+
+.chip:disabled {
+  cursor: default;
+}
+
+.chipMet {
+  color: var(--done);
+}
+
+.chipBroken {
+  color: var(--ansi1);
+}
+
+.chipTitle {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Compact inline waiting chips (ThreadsIndexView) */
+.inlineChip {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  font-size: var(--font-size-xs);
+  background-color: color-mix(in srgb, var(--ansi3) 12%, transparent);
+  color: var(--muted);
+}
+
+.inlineChipBroken {
+  color: var(--ansi1);
+}

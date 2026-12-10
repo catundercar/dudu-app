@@ -1,0 +1,758 @@
+.root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--background);
+  position: relative;
+  outline: none;
+}
+
+/* ==========================================================================
+ * 38px Single-Row Developer Topbar (Cursor / Codex Restraint)
+ * ========================================================================== */
+
+.topbar {
+  height: 38px;
+  min-height: 38px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: var(--background);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.navGroup,
+.actionGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.iconBtn {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--muted);
+  background-color: transparent;
+  border: none;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    color var(--motion-fast) var(--ease-craft),
+    transform var(--motion-fast) var(--ease-craft),
+    opacity var(--motion-fast) var(--ease-craft);
+}
+
+.iconBtn:hover:not(:disabled) {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.iconBtn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.iconBtn:focus-visible {
+  outline: 1.5px solid var(--border);
+  outline-offset: -1px;
+}
+
+.iconBtn:disabled {
+  color: var(--muted);
+  opacity: 0.36;
+  cursor: default;
+}
+
+.iconBtnActive {
+  background-color: var(--selected);
+  color: var(--foreground);
+}
+
+/* 1px ultra-thin bottom-edge loading progress hairline */
+@keyframes browserProgressSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(40%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.progressTrack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.progressBar {
+  width: 38%;
+  height: 100%;
+  background-color: color-mix(in srgb, var(--accent) 72%, var(--muted));
+  animation: browserProgressSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressBar {
+    animation: none;
+    width: 100%;
+    opacity: 0.55;
+  }
+}
+
+/* ==========================================================================
+ * 26px Recessed Address Well + Embedded Zoom Trigger + Inline Lease
+ * ========================================================================== */
+
+.addressWell {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 3px 0 9px;
+  border-radius: var(--radius-md);
+  background-color: var(--tonal-well);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  position: relative;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    border-color var(--motion-fast) var(--ease-craft);
+}
+
+.addressWell:hover {
+  border-color: var(--border);
+}
+
+.addressWellFocused {
+  background-color: var(--background);
+  border-color: color-mix(in srgb, var(--foreground) 22%, var(--border));
+}
+
+.urlFieldWrap {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.urlDisplay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+  font-size: 12px;
+  line-height: 24px;
+  letter-spacing: -0.005em;
+}
+
+.urlHost {
+  color: var(--foreground);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.urlPath {
+  color: var(--muted);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.urlInput {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  line-height: 24px;
+  color: var(--foreground);
+}
+
+.urlInput::placeholder {
+  color: var(--dim);
+}
+
+.urlInputMasked {
+  opacity: 0;
+  cursor: text;
+}
+
+.zoomTrigger {
+  height: 20px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background-color: transparent;
+  border: none;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    color var(--motion-fast) var(--ease-craft),
+    transform var(--motion-fast) var(--ease-craft);
+}
+
+.zoomTrigger:hover {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.zoomTrigger:active {
+  transform: scale(0.96);
+}
+
+.zoomTriggerModified {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.zoomTriggerOpen {
+  background-color: var(--selected);
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+/* Inline Monochrome Agent Co-driving (zero height jump, zero colored pills) */
+.inlineLease {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  height: 20px;
+  padding-left: 6px;
+}
+
+.inlineLeaseText {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inlineLeaseBtn {
+  height: 19px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--raised);
+  color: var(--foreground);
+  font-size: 10.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    transform var(--motion-fast) var(--ease-craft);
+}
+
+.inlineLeaseBtn:hover {
+  background-color: var(--selected);
+}
+
+.inlineLeaseBtn:active {
+  transform: scale(0.96);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ==========================================================================
+ * Lightweight Native-Style Popovers (Zoom + Viewport, More Menu)
+ * ========================================================================== */
+
+.zoomPopover {
+  position: absolute;
+  top: 40px;
+  right: 36px;
+  width: 248px;
+  z-index: 40;
+  padding: 10px 12px;
+  border-radius: var(--radius-xl);
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zoomRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.zoomStepper {
+  flex: 1;
+  height: 26px;
+  padding: 0 2px;
+  border-radius: var(--radius-md);
+  background-color: var(--tonal-well);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.zoomStepBtn {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    color var(--motion-fast) var(--ease-craft),
+    transform var(--motion-fast) var(--ease-craft);
+}
+
+.zoomStepBtn:hover:not(:disabled) {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.zoomStepBtn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.zoomStepBtn:disabled {
+  color: var(--dim);
+  opacity: 0.4;
+  cursor: default;
+}
+
+.zoomValueLabel {
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  min-width: 38px;
+  text-align: center;
+}
+
+.zoomChipBtn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  background-color: var(--background);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    border-color var(--motion-fast) var(--ease-craft),
+    color var(--motion-fast) var(--ease-craft),
+    transform var(--motion-fast) var(--ease-craft);
+}
+
+.zoomChipBtn:hover {
+  background-color: var(--hover);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.zoomChipBtn:active {
+  transform: scale(0.96);
+}
+
+.zoomChipBtnActive {
+  background-color: var(--selected);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.zoomHintsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--dim);
+  padding: 0 2px;
+}
+
+.popoverDivider {
+  height: 1px;
+  background-color: var(--border-subtle);
+  margin: 0 -12px;
+}
+
+.viewportRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.viewportLabel {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.viewportSeg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background-color: var(--tonal-well);
+}
+
+.viewportOpt {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    color var(--motion-fast) var(--ease-craft);
+}
+
+.viewportOpt:hover {
+  color: var(--foreground);
+}
+
+.viewportOptActive {
+  background-color: var(--tonal-seg-active);
+  color: var(--foreground);
+  font-weight: 500;
+  box-shadow: var(--shadow-control);
+}
+
+.moreMenu {
+  position: absolute;
+  top: 40px;
+  right: 8px;
+  width: 204px;
+  z-index: 40;
+  padding: 4px;
+  border-radius: var(--radius-lg);
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.moreMenuItem {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--foreground);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--motion-fast) var(--ease-craft);
+}
+
+.moreMenuItem:hover:not(:disabled) {
+  background-color: var(--hover);
+}
+
+.moreMenuItem:disabled {
+  color: var(--dim);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.moreMenuItemLead {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.moreMenuShortcut {
+  font-size: 10.5px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.moreMenuDivider {
+  height: 1px;
+  background-color: var(--border-subtle);
+  margin: 3px 4px;
+}
+
+/* ==========================================================================
+ * Inline Error Notice & On-Demand Console Drawer
+ * ========================================================================== */
+
+.errorStrip {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: color-mix(in srgb, var(--ansi1) 10%, var(--background));
+  color: var(--ansi1);
+  font-size: 11.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.consoleDrawer {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  max-height: 44%;
+  z-index: 35;
+  border-radius: var(--radius-lg);
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.consoleHeader {
+  height: 30px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--foreground);
+  flex-shrink: 0;
+}
+
+.consoleList {
+  flex: 1;
+  min-height: 72px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.consoleRow {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--foreground);
+  word-break: break-word;
+}
+
+.consoleLevelError {
+  color: var(--ansi1);
+}
+
+.consoleLevelWarn {
+  color: var(--blocked);
+}
+
+.consoleEmpty {
+  padding: 16px 0;
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* ==========================================================================
+ * 100% Content Viewport (Native WKWebView + Iframe + Centered Presets)
+ * ========================================================================== */
+
+.viewportHost {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  background-color: var(--background);
+  overflow: hidden;
+}
+
+.viewportHostCentered {
+  background-color: var(--canvas);
+  align-items: center;
+  padding: 0;
+}
+
+.viewportFrame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--background);
+  overflow: hidden;
+}
+
+.viewportFrameCentered {
+  border-left: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.frozenPreview {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.iframeScaledWrap {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--background);
+}
+
+.iframeEl {
+  border: none;
+  background-color: var(--background);
+  display: block;
+  transform-origin: 0 0;
+}
+
+/* Calm Empty State */
+.emptyState {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  background-color: var(--background);
+}
+
+.emptyTitle {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.emptyHint {
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 280px;
+}
+
+.presetRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 4px;
+  max-width: 340px;
+}
+
+.presetChip {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  background-color: var(--tonal-well);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    border-color var(--motion-fast) var(--ease-craft),
+    color var(--motion-fast) var(--ease-craft),
+    transform var(--motion-fast) var(--ease-craft);
+}
+
+.presetChip:hover {
+  background-color: var(--hover);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.presetChip:active {
+  transform: scale(0.97);
+}
+
+.emptyShortcuts {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--dim);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}

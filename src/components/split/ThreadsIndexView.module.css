@@ -1,0 +1,68 @@
+/* ==========================================================================
+ * ThreadsIndexView — Task Row Leading "Add to chat" Hover/Focus-Within Action
+ * Uses theme CSS tokens only (light & dark mode) with fixed-width slot to
+ * prevent any horizontal text shift on hover.
+ * ========================================================================== */
+
+.taskRow {
+  position: relative;
+}
+
+.leadingCluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.addToChatBtn {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--muted);
+  background-color: transparent;
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  transition:
+    opacity var(--motion-fast) var(--ease-craft),
+    color var(--motion-fast) var(--ease-craft),
+    background-color var(--motion-fast) var(--ease-craft),
+    transform var(--motion-fast) var(--ease-craft);
+}
+
+.taskRow:hover .addToChatBtn,
+.taskRow:focus-within .addToChatBtn {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.addToChatBtn:hover {
+  color: var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.addToChatBtn:active {
+  transform: scale(0.92);
+  color: var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.addToChatBtn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  color: var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .addToChatBtn {
+    transition-duration: 0.01ms;
+  }
+}

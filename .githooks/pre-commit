@@ -1,0 +1,5 @@
+#!/bin/sh
+# Blocks commits that add personal data (see scripts/check-privacy.mjs).
+# Skip once with: git commit --no-verify
+command -v node >/dev/null 2>&1 || { echo "pre-commit: node not found, privacy check skipped" >&2; exit 0; }
+exec node "$(git rev-parse --show-toplevel)/scripts/check-privacy.mjs" --staged

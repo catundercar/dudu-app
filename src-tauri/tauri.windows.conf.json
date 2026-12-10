@@ -1,0 +1,31 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "dudu",
+        "width": 1380,
+        "height": 860,
+        "minWidth": 820,
+        "minHeight": 560,
+        "titleBarStyle": "Visible",
+        "hiddenTitle": false,
+        "decorations": true,
+        "backgroundColor": "#0a0a0c",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --no-proxy-server"
+      }
+    ]
+  },
+  "bundle": {
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

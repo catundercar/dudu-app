@@ -1,0 +1,131 @@
+.dialog {
+  padding: 0;
+  max-width: calc(100vw - var(--space-xxxl));
+  width: 28rem;
+  max-height: 85dvh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-modal);
+  color: var(--foreground);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+.dialog::backdrop {
+  background: var(--scrim);
+}
+.panel {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-xl);
+}
+.bar,
+.crumbs,
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.bar {
+  justify-content: space-between;
+}
+.bar small,
+.row small,
+.list p {
+  color: var(--muted);
+}
+.crumbs {
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+.crumbs button,
+.crumbs span {
+  overflow-wrap: anywhere;
+}
+.crumbs button:not(:disabled):hover {
+  text-decoration: underline;
+}
+.filter {
+  min-width: 0;
+  width: 100%;
+  padding: var(--space-md);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.list {
+  overflow: auto;
+  height: min(32dvh, 18rem);
+}
+.list p {
+  padding-inline: var(--space-md);
+  overflow-wrap: anywhere;
+}
+.row {
+  width: 100%;
+  padding: var(--space-md);
+  border-radius: var(--radius-md);
+  text-align: start;
+}
+.row:hover,
+.row:focus-visible {
+  background: var(--raised);
+}
+.row span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.row svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.dialog[data-mobile] {
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0 auto;
+  width: 100%;
+  max-width: 100%;
+  border-radius: 24px 24px 0 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  border-top: 1px solid var(--m-line-strong);
+  background: var(--m-sheet);
+  color: var(--m-ink);
+  --surface: var(--m-surface);
+  --raised: var(--m-surface-2);
+  --hover: var(--m-surface-2);
+  --foreground: var(--m-ink);
+  --muted: var(--m-ink-2);
+  --border: var(--m-line-strong);
+  --accent: var(--m-cta-bg);
+  --accent-fg: var(--m-cta-ink);
+  --solid: var(--m-cta-bg);
+  --solid-fg: var(--m-cta-ink);
+  --scrim: var(--m-scrim);
+  overflow: hidden;
+}
+.dialog[data-mobile] .panel {
+  max-height: inherit;
+  grid-template: auto auto auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  padding-bottom: max(var(--space-xl), env(safe-area-inset-bottom));
+}
+.dialog[data-mobile] header.bar button {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--m-surface-2);
+  color: var(--m-ink-2);
+}
+.dialog[data-mobile] .crumbs { flex-wrap: nowrap; overflow-x: auto; gap: 4px; }
+.dialog[data-mobile] .crumbs > * { flex: none; white-space: nowrap; }
+.dialog[data-mobile] .crumbs button {
+  min-height: 28px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+}
+.dialog[data-mobile] .filter { font-size: 16px; min-height: 40px; }
+.dialog[data-mobile] .list { min-height: 0; max-height: 100%; }
+.dialog[data-mobile] .row { min-height: 44px; }
+.dialog[data-mobile] footer.bar button { min-height: 40px; border-radius: var(--radius-lg); }

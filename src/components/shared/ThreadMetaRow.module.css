@@ -1,0 +1,64 @@
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.numTag {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.mobileNumTag {
+  color: var(--m-ink-2, var(--muted));
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--muted);
+}
+
+.mobileChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 2px var(--space-md);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  background-color: var(--m-surface-2, var(--surface));
+  color: var(--m-ink-2, var(--muted));
+}
+
+.parentBtn {
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  color: var(--accent);
+  background-color: var(--selected);
+  transition: opacity var(--motion-fast) ease;
+}
+
+.parentBtn:hover {
+  opacity: 0.88;
+}
+
+.updated {
+  font-size: var(--font-size-xs);
+  color: var(--dim);
+}
+
+.disconnectedNote {
+  font-size: var(--font-size-sm);
+  color: var(--m-dot-wait, var(--blocked));
+  font-weight: 600;
+}

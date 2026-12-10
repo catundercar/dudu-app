@@ -1,0 +1,115 @@
+.surface {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface);
+  color: var(--foreground);
+  transition:
+    border-color var(--motion-normal) var(--ease-craft),
+    background-color var(--motion-normal) var(--ease-craft),
+    box-shadow var(--motion-normal) var(--ease-craft);
+}
+
+/* Variants */
+.variant-surface {
+  background-color: var(--surface);
+  border-color: var(--border-subtle);
+}
+
+.variant-raised {
+  background-color: var(--raised);
+  border-color: var(--border-subtle);
+}
+
+.variant-tonal {
+  background-color: var(--tonal-card-bg);
+  border-color: var(--tonal-hairline);
+}
+
+.variant-tonal-group {
+  background-color: var(--tonal-group-bg);
+  border-color: var(--tonal-hairline);
+}
+
+.variant-well {
+  background-color: var(--tonal-well);
+  border-color: var(--border-subtle);
+}
+
+.variant-outlined {
+  background-color: var(--surface);
+  border-color: var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+/* Padding */
+.pad-none {
+  padding: 0;
+}
+
+.pad-xs {
+  padding: var(--space-sm) var(--space-md);
+}
+
+.pad-sm {
+  padding: var(--space-md) var(--space-lg);
+}
+
+.pad-md {
+  padding: var(--space-lg) 14px;
+}
+
+.pad-lg {
+  padding: var(--space-xl);
+}
+
+/* Radius */
+.radius-sm {
+  border-radius: var(--radius-sm);
+}
+
+.radius-md {
+  border-radius: var(--radius-md);
+}
+
+.radius-lg {
+  border-radius: var(--radius-lg);
+}
+
+.radius-xl {
+  border-radius: var(--radius-xl);
+}
+
+.radius-card {
+  border-radius: var(--radius-card);
+}
+
+.radius-modal {
+  border-radius: var(--radius-modal);
+}
+
+/* Semantic accent & highlight states (no curved left border bar) */
+.accent-blocked {
+  border-color: color-mix(in srgb, var(--blocked) 45%, var(--border));
+}
+
+.accent-accent {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.accent-done {
+  border-color: color-mix(in srgb, var(--done) 35%, var(--border));
+}
+
+.highlighted {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--selected), var(--shadow-card);
+}
+
+.interactive {
+  cursor: pointer;
+}
+
+.interactive:hover {
+  background-color: var(--raised);
+}

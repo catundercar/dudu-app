@@ -1,0 +1,361 @@
+/* Inline compact progress mode (used in ThreadsIndexView rows) */
+.inlineWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.inlineTrack {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xxs);
+}
+
+.inlineSeg {
+  flex: 1;
+  height: 3.5px;
+  border-radius: 2px;
+}
+
+.segDone {
+  background-color: var(--done);
+}
+
+.segDoing {
+  background-color: var(--accent);
+}
+
+.segTodo {
+  background-color: var(--border);
+}
+
+.inlineText {
+  font-size: var(--font-size-xs);
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 130px;
+}
+
+/* Desktop card mode */
+.card {
+  padding: 10px var(--space-lg);
+  border-radius: var(--radius-xl);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.mobileCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--m-line, var(--border-subtle));
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.headerBtn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  text-align: left;
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.title {
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.mobileTitle {
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--m-ink-3, var(--muted));
+}
+
+.progress {
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+}
+
+.mobileProgress {
+  font-size: var(--font-size-md);
+  color: var(--m-ink-2, var(--muted));
+}
+
+.foldedTag {
+  font-size: var(--font-size-xs);
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--raised);
+  color: var(--muted);
+}
+
+.reviewHint {
+  font-size: var(--font-size-xs);
+  color: var(--dim);
+}
+
+.barTrack {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xxs);
+  width: 100%;
+}
+
+.barSeg {
+  flex: 1;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  transition: background-color var(--motion-normal) var(--ease-craft);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mobileList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.stepItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xxs);
+}
+
+.stepRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: var(--font-size-md);
+}
+
+.stepRowMobile {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  width: 100%;
+  text-align: left;
+  padding: 1px 0;
+}
+
+.stepRowBtn {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: var(--font-size-md);
+  text-align: left;
+}
+
+.iconDone {
+  color: var(--done);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.iconDoing {
+  color: var(--accent);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.iconTodo {
+  color: var(--dim);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.mobileIconBox {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.mobileIconDone {
+  color: var(--m-dot-work, var(--done));
+}
+
+.mobileIconTodo {
+  color: var(--m-ink-3, var(--dim));
+}
+
+.stepBody {
+  flex: 1;
+  min-width: 0;
+}
+
+.stepTextDone {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.stepTextDoing {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.stepTextTodo {
+  color: var(--dim);
+  font-weight: 400;
+}
+
+.mobileStepText {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.42;
+  transition: color var(--motion-normal) ease;
+}
+
+.mobileStepTextDone {
+  color: var(--m-ink-2, var(--muted));
+  font-weight: 400;
+}
+
+.mobileStepTextActive {
+  color: var(--m-ink, var(--foreground));
+  font-weight: 600;
+}
+
+.mobileStepTextTodo {
+  color: var(--m-ink, var(--foreground));
+  font-weight: 400;
+}
+
+.roundBadge {
+  margin-left: var(--space-sm);
+  font-size: var(--font-size-xs);
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-xs);
+  background-color: var(--raised);
+  color: var(--accent);
+}
+
+.commitSha {
+  margin-left: var(--space-sm);
+  font-size: var(--font-size-xs);
+  color: var(--muted);
+}
+
+.chevron {
+  color: var(--dim);
+  flex-shrink: 0;
+  margin-top: 3px;
+  transition: transform var(--motion-normal) var(--ease-craft);
+}
+
+.chevronClosed {
+  transform: rotate(-90deg);
+}
+
+.substepsDesktop {
+  margin-left: var(--space-xxl);
+  margin-top: var(--space-xs);
+  padding-left: var(--space-md);
+  border-left: 1.5px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.substepDesktopRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: var(--font-size-sm);
+  color: var(--muted);
+}
+
+.substepDesktopDone {
+  color: var(--dim);
+}
+
+.substepsMobileInner {
+  padding-left: var(--space-xxxl);
+  padding-top: var(--space-xs);
+  padding-bottom: var(--space-xxs);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.substepMobileRow {
+  font-size: 12.25px;
+  line-height: 1.45;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  transition: color var(--motion-normal) ease;
+}
+
+.substepMobileDone {
+  color: var(--m-ink-3, var(--dim));
+  font-weight: 400;
+}
+
+.substepMobileDoing {
+  color: var(--m-ink, var(--foreground));
+  font-weight: 500;
+}
+
+.substepMobileTodo {
+  color: var(--m-ink-2, var(--muted));
+  font-weight: 400;
+}
+
+.substepMobileGlyph {
+  width: 12px;
+  height: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: var(--font-size-sm);
+}
+
+.substepMobileGlyphDone {
+  color: var(--m-dot-work, var(--done));
+}
+
+.substepMobileGlyphDoing {
+  color: var(--m-ink, var(--foreground));
+}
+
+.substepMobileGlyphTodo {
+  color: var(--m-ink-3, var(--dim));
+}
+
+.substepText {
+  flex: 1;
+  min-width: 0;
+}

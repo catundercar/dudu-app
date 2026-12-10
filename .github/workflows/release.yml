@@ -1,0 +1,205 @@
+name: Release Desktop Installers
+
+# Pushing a v* tag builds the macOS (Apple Silicon) and Windows installers and attaches
+# them to a DRAFT GitHub Release. Publishing the draft is a manual step.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check tag matches app version
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "Release builds run only for tags (got $GITHUB_REF_TYPE $GITHUB_REF_NAME)" >&2
+            exit 1
+          fi
+          node -e '
+            const fs = require("fs");
+            const want = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+            const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8")
+              .split(/^\[/m).find(section => section.startsWith("package]")) ?? "";
+            const found = {
+              "package.json": JSON.parse(fs.readFileSync("package.json", "utf8")).version,
+              "src-tauri/Cargo.toml": (cargo.match(/^version\s*=\s*"([^"]+)"/m) ?? [])[1],
+              "src-tauri/tauri.conf.json": JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).version,
+            };
+            const wrong = Object.entries(found).filter(([, version]) => version !== want);
+            for (const [file, version] of wrong) console.error(`${file} has version ${version}, tag wants ${want}`);
+            if (wrong.length) process.exit(1);
+            console.log(`Version ${want} matches the tag`);
+          '
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Verify frontend checks
+        run: npm run check:tokens && npm run check:styles && npm run typecheck && npm test
+
+      - name: Check for personal data
+        run: npm run check:privacy
+
+  build-macos:
+    needs: verify
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Require an Apple Silicon runner
+        shell: bash
+        run: test "$(uname -m)" = arm64
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Stage macOS bundled Python, pmlib & hc runtime
+        run: npm run stage:mac
+
+      - name: Build macOS app & dmg bundles
+        run: npm run tauri -- build --bundles app,dmg
+
+      - name: Build dudu-daemon
+        run: cargo build --manifest-path src-tauri/Cargo.toml --release --bin dudu-daemon
+
+      - name: Collect release files
+        shell: bash
+        run: |
+          shopt -s nullglob
+          dmgs=(src-tauri/target/release/bundle/dmg/*.dmg)
+          [ ${#dmgs[@]} -eq 1 ] || { echo "Expected one dmg, found: ${dmgs[*]}" >&2; exit 1; }
+          mkdir -p dist
+          cp "${dmgs[0]}" dist/dudu-macos-aarch64.dmg
+          tar -czf dist/dudu-daemon-macos-aarch64.tar.gz -C src-tauri/target/release dudu-daemon
+          ls -l dist
+
+      - name: Upload macOS release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          if-no-files-found: error
+          path: |
+            dist/dudu-macos-aarch64.dmg
+            dist/dudu-daemon-macos-aarch64.tar.gz
+
+  build-windows:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Stage Windows bundled Python & pmlib runtime
+        run: npm run stage:win
+
+      - name: Build Windows NSIS and MSI installers
+        run: npm run tauri -- build --bundles nsis,msi
+
+      - name: Build dudu-daemon.exe
+        run: cargo build --manifest-path src-tauri/Cargo.toml --release --bin dudu-daemon
+
+      - name: Collect release files
+        shell: bash
+        run: |
+          shopt -s nullglob
+          setups=(src-tauri/target/release/bundle/nsis/*-setup.exe)
+          msis=(src-tauri/target/release/bundle/msi/*.msi)
+          [ ${#setups[@]} -eq 1 ] || { echo "Expected one NSIS installer, found: ${setups[*]}" >&2; exit 1; }
+          [ ${#msis[@]} -eq 1 ] || { echo "Expected one MSI, found: ${msis[*]}" >&2; exit 1; }
+          mkdir -p dist
+          cp "${setups[0]}" dist/dudu-windows-x64-setup.exe
+          cp "${msis[0]}" dist/dudu-windows-x64.msi
+          cp src-tauri/target/release/dudu-daemon.exe dist/dudu-daemon-windows-x64.exe
+          ls -l dist
+
+      - name: Upload Windows release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          if-no-files-found: error
+          path: |
+            dist/dudu-windows-x64-setup.exe
+            dist/dudu-windows-x64.msi
+            dist/dudu-daemon-windows-x64.exe
+
+  draft-release:
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release files
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          files="dudu-macos-aarch64.dmg dudu-daemon-macos-aarch64.tar.gz dudu-windows-x64-setup.exe dudu-windows-x64.msi dudu-daemon-windows-x64.exe"
+          sha256sum $files > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: dist
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
+            --title "dudu $GITHUB_REF_NAME" \
+            dudu-macos-aarch64.dmg \
+            dudu-daemon-macos-aarch64.tar.gz \
+            dudu-windows-x64-setup.exe \
+            dudu-windows-x64.msi \
+            dudu-daemon-windows-x64.exe \
+            SHA256SUMS.txt

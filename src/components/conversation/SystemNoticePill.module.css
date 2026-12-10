@@ -1,0 +1,29 @@
+.row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  margin: var(--space-xxs) 0;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: var(--space-xs) var(--space-lg);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--dim);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.row[data-variant='mobile'] .pill {
+  background-color: var(--m-surface-2);
+  border-color: var(--m-line);
+  color: var(--m-ink-3);
+}

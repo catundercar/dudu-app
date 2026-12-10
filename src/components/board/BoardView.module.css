@@ -1,0 +1,2444 @@
+/* ==========================================================================
+ * Board v2: Flow Topology <-> Linear Status Board + Shared 6D Filter Bar
+ * Strictly uses semantic CSS tokens from tokens.generated.css (0 redlines).
+ * ========================================================================== */
+
+.root {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--canvas);
+  overflow: hidden;
+}
+
+/* --------------------------------------------------------------------------
+ * Top 52px Frameless Header + Dual-View Segmented Control
+ * -------------------------------------------------------------------------- */
+.header {
+  height: 52px;
+  min-height: 52px;
+  padding-right: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.headerRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sidebarBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    color var(--motion-fast) var(--ease-craft);
+}
+
+.sidebarBtn:hover {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.boardTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.014em;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+
+.scopedHeader {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.backBtn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--foreground);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    border-color var(--motion-fast) var(--ease-craft);
+}
+
+.backBtn:hover {
+  background-color: var(--raised);
+  border-color: var(--border);
+}
+
+.scopedSep {
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.scopedTitle {
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  color: var(--foreground);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Segmented Control (Flow <-> Status Board) */
+.viewSwitcher {
+  height: 28px;
+  padding: 2px;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.viewSwitchBtn {
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    color var(--motion-fast) var(--ease-craft),
+    border-color var(--motion-fast) var(--ease-craft),
+    box-shadow var(--motion-fast) var(--ease-craft);
+}
+
+.viewSwitchBtn:hover {
+  color: var(--foreground);
+}
+
+.viewSwitchBtnActive {
+  background-color: var(--tonal-seg-active);
+  border-color: var(--border-subtle);
+  color: var(--foreground);
+  box-shadow: var(--shadow-control);
+}
+
+/* Stats Capsule */
+.statsBar {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.statsFilteredDot {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.statItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4.5px;
+}
+
+.statDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.statLabel {
+  color: var(--muted);
+}
+
+.statLabelBlocked {
+  color: var(--blocked);
+}
+
+.statNum {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.statNumBlocked {
+  font-weight: 600;
+  color: var(--blocked);
+}
+
+.newProjectBtn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-lg);
+  background-color: var(--solid);
+  color: var(--solid-fg);
+  display: inline-flex;
+  align-items: center;
+  gap: 4.5px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: opacity var(--motion-fast) var(--ease-craft);
+}
+
+.newProjectBtn:hover {
+  opacity: 0.9;
+}
+
+/* --------------------------------------------------------------------------
+ * Setup / Outdated Banners & Onboarding
+ * -------------------------------------------------------------------------- */
+.outdatedBanner {
+  margin: 0 14px 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius-xl);
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--background));
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border-subtle));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.outdatedInfo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  min-width: 0;
+}
+
+.accentIcon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.doneIcon {
+  color: var(--done);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.outdatedText {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.outdatedMeta {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.outdatedAction {
+  height: 27px;
+  padding: 0 11px;
+  border-radius: var(--radius-md);
+  background-color: var(--accent);
+  color: var(--accent-fg);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.missingBanner {
+  padding: 8px 14px;
+  border-radius: var(--radius-xl);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.missingText {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.missingAction {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  background-color: var(--solid);
+  color: var(--solid-fg);
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.onboardingWrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.onboardingCard {
+  width: 100%;
+  max-width: 460px;
+  padding: 26px 28px;
+  border-radius: var(--radius-modal);
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.onboardingBrand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.onboardingTitle {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.onboardingSub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.onboardingDesc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.onboardingPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.agentPill {
+  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.agentPillSub {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.setupSuccessBox {
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  background-color: color-mix(in srgb, var(--done) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--done) 35%, transparent);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--foreground);
+}
+
+.setupErrorText {
+  font-size: 12px;
+  color: var(--ansi1);
+}
+
+.onboardingActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.setupPrimaryBtn {
+  height: 36px;
+  padding: 0 18px;
+  border-radius: var(--radius-lg);
+  background-color: var(--solid);
+  color: var(--solid-fg);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.setupSecondaryBtn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------------------
+ * Board Shell & Shared 6-Dimension Filter Bar (38px compact strip)
+ * -------------------------------------------------------------------------- */
+.boardShell {
+  flex: 1;
+  min-height: 0;
+  padding: 0 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.filterBar {
+  min-height: 38px;
+  padding: 4px 10px;
+  border-radius: var(--radius-xl);
+  background-color: var(--background);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 25;
+}
+
+.filterLeft {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.filterRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.filterSearchWrap {
+  position: relative;
+  width: 210px;
+  min-width: 150px;
+  max-width: 240px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  gap: 5px;
+  transition:
+    border-color var(--motion-fast) var(--ease-craft),
+    background-color var(--motion-fast) var(--ease-craft);
+}
+
+.filterSearchWrap:focus-within {
+  border-color: var(--accent);
+  background-color: var(--background);
+}
+
+.filterSearchIcon {
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.filterSearchInput {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.filterSearchInput::placeholder {
+  color: var(--dim);
+}
+
+.filterSearchClear {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.filterSearchClear:hover {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.filterKbd {
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background-color: var(--raised);
+  color: var(--dim);
+  font-size: 10px;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.filterMenuWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.filterTrigger {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    color var(--motion-fast) var(--ease-craft),
+    border-color var(--motion-fast) var(--ease-craft);
+}
+
+.filterTrigger:hover {
+  background-color: var(--raised);
+  color: var(--foreground);
+}
+
+.filterTriggerActive {
+  background-color: var(--tonal-chip-open);
+  border-color: var(--tonal-chip-open-border);
+  color: var(--foreground);
+}
+
+.filterBadge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--accent);
+  color: var(--accent-fg);
+  font-size: 10.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.filterChevron {
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.filterPopover {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  min-width: 212px;
+  max-width: 280px;
+  max-height: 310px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: var(--radius-xl);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 40;
+}
+
+.filterPresetRow {
+  display: flex;
+  gap: 4px;
+  padding: 2px;
+}
+
+.filterPresetBtn {
+  flex: 1;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  background-color: var(--background);
+  border: 1px solid var(--border-subtle);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.filterPresetBtn:hover {
+  color: var(--foreground);
+  background-color: var(--raised);
+}
+
+.filterPresetBtnActive {
+  background-color: var(--tonal-chip-open);
+  border-color: var(--tonal-chip-open-border);
+  color: var(--accent);
+}
+
+.filterDivider {
+  height: 1px;
+  margin: 4px 2px;
+  background-color: var(--border-subtle);
+}
+
+.filterGroupHeading {
+  padding: 4px 8px 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.filterOption {
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  color: var(--foreground);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-craft);
+}
+
+.filterOption:hover:not(:disabled) {
+  background-color: var(--hover);
+}
+
+.filterOption:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.filterOptionSelected {
+  background-color: var(--selected);
+}
+
+.filterCheckBox {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background-color: var(--background);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-fg);
+  flex-shrink: 0;
+}
+
+.filterCheckBox[data-checked='true'] {
+  background-color: var(--accent);
+  border-color: var(--accent);
+}
+
+.filterRadioDot {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--border);
+  background-color: transparent;
+  flex-shrink: 0;
+}
+
+.filterRadioDot[data-checked='true'] {
+  border-color: var(--accent);
+  background-color: var(--accent);
+}
+
+.filterColorDot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.filterOptionLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filterOptionCount {
+  font-size: 11px;
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.filterEmptyOption {
+  padding: 10px 8px;
+  font-size: 12px;
+  color: var(--dim);
+  text-align: center;
+}
+
+.filterMatchCount {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.filterClearBtn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  background-color: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.filterClearBtn:hover {
+  background-color: color-mix(in srgb, var(--accent) 22%, var(--surface));
+}
+
+/* --------------------------------------------------------------------------
+ * Main Content Row (Canvas + Collapsible Recent Activity)
+ * -------------------------------------------------------------------------- */
+.mainRow {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.primaryColumn {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.canvasArea {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Unified Empty State */
+.emptyStateCard {
+  flex: 1;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px;
+  text-align: center;
+}
+
+.emptyStateIcon {
+  color: var(--dim);
+}
+
+.emptyStateTitle {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.emptyStateHint {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.emptyPrimaryBtn {
+  margin-top: 4px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.emptyPrimaryBtn:hover {
+  background-color: var(--raised);
+}
+
+/* --------------------------------------------------------------------------
+ * View A: Dataflow Topology Stage (`BoardFlowView`)
+ * -------------------------------------------------------------------------- */
+.flowCard {
+  flex: 1;
+  min-height: 0;
+  border-radius: var(--radius-card);
+  background-color: var(--background);
+  border: 1px solid var(--border-subtle);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.flowCanvasControls {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flowReplayToggle {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-pill);
+  background-color: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--border-subtle);
+  color: var(--dim);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-craft),
+    background-color var(--motion-fast) var(--ease-craft),
+    border-color var(--motion-fast) var(--ease-craft);
+}
+
+.flowReplayToggle:hover {
+  color: var(--foreground);
+  background-color: var(--raised);
+}
+
+.flowReplayToggleActive {
+  color: var(--accent);
+  border-color: var(--tonal-chip-open-border);
+  background-color: var(--tonal-chip-open);
+}
+
+.flowStageScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: auto;
+  position: relative;
+  padding: 14px 18px;
+}
+
+.flowStageInner {
+  position: relative;
+}
+
+.flowWireSvg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.flowMachineChip {
+  position: absolute;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* Hub Node (Left Column, Global View) */
+.flowHubNode {
+  position: absolute;
+  padding: 14px;
+  border-radius: var(--radius-card);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.flowHubBrand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.flowHubText {
+  min-width: 0;
+}
+
+.flowHubTitle {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--foreground);
+}
+
+.flowHubSub {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.flowHubStatus {
+  padding: 6px 9px;
+  border-radius: var(--radius-lg);
+  background-color: var(--tonal-well);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.flowHubStatusBlocked {
+  background-color: color-mix(in srgb, var(--blocked) 14%, var(--surface));
+  color: var(--blocked);
+  font-weight: 600;
+}
+
+/* PM / Project Node (Middle Column — borderless tonal surface + project accent bar) */
+.flowPmNode {
+  position: absolute;
+  padding: 0 11px 0 13px;
+  border-radius: var(--radius-xl);
+  background-color: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    opacity var(--motion-fast) var(--ease-craft),
+    box-shadow var(--motion-fast) var(--ease-craft);
+}
+
+.flowPmNode:hover,
+.flowPmNodeHover {
+  background-color: var(--raised);
+  box-shadow: var(--shadow-card);
+}
+
+.flowPmAccentBar {
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: var(--radius-pill);
+  opacity: 0.85;
+}
+
+.flowPmDot {
+  width: 7.5px;
+  height: 7.5px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.flowPmDotWorking {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--working) 22%, transparent);
+}
+
+.flowPmInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.flowPmTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.flowPmTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flowPmMachineNum {
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  background-color: var(--raised);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.flowPmRepo {
+  font-size: 10.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flowPmWaitingBadge {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  background-color: var(--status-blocked-bg);
+  color: var(--blocked);
+  flex-shrink: 0;
+}
+
+.flowPmArchiveBtn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  background-color: var(--raised);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dim);
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  transition:
+    opacity var(--motion-fast) var(--ease-craft),
+    background-color var(--motion-fast) var(--ease-craft),
+    color var(--motion-fast) var(--ease-craft);
+}
+
+.flowPmArchiveBtn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .flowPmNode:hover .flowPmArchiveBtn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .flowPmArchiveBtn:hover {
+    background-color: var(--hover);
+    color: var(--foreground);
+  }
+}
+
+/* Junction Dot & Bundle Labels */
+.flowJunction {
+  position: absolute;
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-craft);
+}
+
+.flowBundleLabel {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--dim);
+  pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-craft);
+}
+
+.flowBundleLabelBlocked {
+  color: var(--blocked);
+}
+
+.flowBundleCount {
+  opacity: 0.75;
+}
+
+/* Ended Fold Capsule */
+.flowEndedNode {
+  position: absolute;
+  padding: 0 10px;
+  border-radius: var(--radius-lg);
+  background-color: color-mix(in srgb, var(--surface) 64%, transparent);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    opacity var(--motion-fast) var(--ease-craft);
+}
+
+.flowEndedNode:hover {
+  background-color: var(--surface);
+  color: var(--foreground);
+}
+
+.flowEndedTitle {
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.flowEndedPreview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+
+.flowDroppedToggle {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.flowDroppedToggle:hover {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+/* Task Capsule (Right Column — borderless tonal surface) */
+.flowTaskNode {
+  position: absolute;
+  padding: 0 10px;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    opacity var(--motion-fast) var(--ease-craft);
+}
+
+.flowTaskNode:hover,
+.flowTaskNodeHover {
+  background-color: var(--raised);
+}
+
+.flowTaskNodeBlocked {
+  background-color: color-mix(in srgb, var(--blocked) 12%, var(--surface));
+}
+
+.flowTaskNodeBlocked:hover,
+.flowTaskNodeBlocked.flowTaskNodeHover {
+  background-color: color-mix(in srgb, var(--blocked) 17%, var(--surface));
+}
+
+.flowTaskNodeEntry {
+  background-color: transparent;
+}
+
+.flowTaskNodeEntry:hover,
+.flowTaskNodeEntry.flowTaskNodeHover {
+  background-color: var(--hover);
+}
+
+.flowTaskNum {
+  font-size: 11px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.flowTaskTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.flowTaskTitleBlocked {
+  font-weight: 600;
+}
+
+.flowTaskTitleEntry {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.flowTaskRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.flowStatusPill {
+  padding: 1.5px 7px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Shared Micro-Chips (Step, Branch, Agent) */
+.stepChip {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--tonal-pill-muted);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.branchChip {
+  max-width: 132px;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--background);
+  color: var(--dim);
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agentMiniChip {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--tonal-soft-chip);
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+/* Interactive Smart-Avoidance Hover Card */
+.flowHoverCard {
+  position: absolute;
+  padding: 12px 13px;
+  border-radius: var(--radius-xl);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  z-index: 32;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.hoverCardTop {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.hoverCardDot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.hoverCardNum {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.hoverCardPm {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.hoverCardMetaChip {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--background);
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.hoverCardTitle {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.38;
+  color: var(--foreground);
+}
+
+.hoverCardMetaRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.hoverCardStatus {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.hoverCardBranch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--dim);
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hoverCardCommit {
+  color: var(--dim);
+}
+
+.hoverCardCtx {
+  margin-left: auto;
+  color: var(--dim);
+}
+
+.hoverCardSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  background-color: var(--background);
+}
+
+.hoverCardStepRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.hoverCardStepDone {
+  color: var(--dim);
+  text-decoration: line-through;
+}
+
+.hoverCardStepDoing {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.hoverCardStepIconDone {
+  color: var(--done);
+  flex-shrink: 0;
+}
+
+.hoverCardStepIconDoing {
+  color: var(--working);
+  fill: var(--working);
+  flex-shrink: 0;
+}
+
+.hoverCardStepIconPending {
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.hoverCardStepText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hoverCardRelRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.hoverCardRelPill {
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--background);
+  border: 1px solid var(--border-subtle);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.hoverCardRelPill:hover {
+  background-color: var(--raised);
+  color: var(--foreground);
+}
+
+.hoverCardLatest {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hoverCardActions {
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hoverCardActionBtn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--background);
+  border: 1px solid var(--border-subtle);
+  color: var(--foreground);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hoverCardActionBtn:hover {
+  background-color: var(--raised);
+  border-color: var(--border);
+}
+
+/* --------------------------------------------------------------------------
+ * View B: Linear-Style 6-Column Status Board (`BoardKanbanView`)
+ * -------------------------------------------------------------------------- */
+.kanbanShell {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background-color: var(--background);
+  border: 1px solid var(--border-subtle);
+}
+
+.kanbanScroller {
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 10px 12px 12px;
+}
+
+.kanbanColumnsRow {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+}
+
+.kanbanCol {
+  min-width: 244px;
+  max-width: 340px;
+  flex: 1 0 248px;
+  border-radius: var(--radius-xl);
+  background-color: var(--tonal-well);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  transition:
+    border-color var(--motion-fast) var(--ease-craft),
+    background-color var(--motion-fast) var(--ease-craft);
+}
+
+.kanbanColCollapsed {
+  width: 38px;
+  min-width: 38px;
+  flex: 0 0 38px;
+  border-radius: var(--radius-xl);
+  background-color: var(--tonal-well);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden;
+  transition:
+    border-color var(--motion-fast) var(--ease-craft),
+    background-color var(--motion-fast) var(--ease-craft);
+}
+
+.kanbanColDropTarget {
+  border-color: var(--accent);
+  border-style: dashed;
+  background-color: color-mix(in srgb, var(--accent) 8%, var(--tonal-well));
+}
+
+.kanbanColCollapsedBtn {
+  width: 100%;
+  height: 100%;
+  padding: 10px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.kanbanColCollapsedBtn:hover {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.kanbanColChevron {
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.kanbanColVerticalTitle {
+  writing-mode: vertical-rl;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.kanbanColHeader {
+  height: 36px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.kanbanColHeaderLeft {
+  display: flex;
+  align-items: center;
+  gap: 6.5px;
+  min-width: 0;
+}
+
+.kanbanColHeaderRight {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.kanbanColDot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.kanbanColTitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+
+.kanbanColCount {
+  padding: 0 5.5px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kanbanDroppedChip {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--dim);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.kanbanDroppedChip:hover {
+  color: var(--foreground);
+}
+
+.kanbanDroppedChipActive {
+  color: var(--accent);
+  border-color: var(--tonal-chip-open-border);
+  background-color: var(--tonal-chip-open);
+}
+
+.kanbanColCollapseBtn {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.kanbanColCollapseBtn:hover {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.kanbanCardsList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.kanbanColEmpty {
+  padding: 20px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* Linear-Craft Kanban Card (3 clean layers) */
+.kanbanCard {
+  position: relative;
+  padding: 10px 11px;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--motion-fast) var(--ease-craft),
+    border-color var(--motion-fast) var(--ease-craft),
+    opacity var(--motion-fast) var(--ease-craft);
+}
+
+.kanbanCard:hover {
+  background-color: var(--raised);
+  border-color: var(--border);
+}
+
+.kanbanCardBlocked {
+  border-left: 2.5px solid var(--blocked);
+  background-color: color-mix(in srgb, var(--blocked) 7%, var(--surface));
+}
+
+.kanbanCardBlocked:hover {
+  background-color: color-mix(in srgb, var(--blocked) 12%, var(--surface));
+}
+
+.kanbanCardDragging {
+  opacity: 0.35;
+}
+
+.kanbanCardRow1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.kanbanCardRow1Left {
+  display: flex;
+  align-items: center;
+  gap: 5.5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.kanbanCardNum {
+  font-size: 11px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.kanbanProjectBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--background);
+  min-width: 0;
+  max-width: 112px;
+}
+
+.kanbanProjectDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.kanbanProjectName {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kanbanMachineChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--tonal-pill-muted);
+  color: var(--dim);
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.kanbanCardAge {
+  font-size: 10.5px;
+  color: var(--dim);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.kanbanCardTitleRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.kanbanCardTitle {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.42;
+  color: var(--foreground);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.kanbanCardTitleBlocked {
+  font-weight: 600;
+}
+
+.kanbanAnsweredPill {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--status-working-bg);
+  color: var(--status-working-fg);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.kanbanOptionsHint {
+  padding: 4px 7px;
+  border-radius: var(--radius-sm);
+  background-color: var(--status-blocked-bg);
+  color: var(--status-blocked-fg);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.kanbanCardRow3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.kanbanCardMetaLeft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4.5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.kanbanBranchPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 120px;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--background);
+  color: var(--dim);
+  font-size: 10.5px;
+}
+
+.kanbanBranchPill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kanbanRelChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--tonal-pill-muted);
+  color: var(--muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.kanbanRelChip:hover {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.kanbanQuickMenuWrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.kanbanQuickBtn {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dim);
+  opacity: 0.65;
+  cursor: pointer;
+}
+
+.kanbanCard:hover .kanbanQuickBtn,
+.kanbanQuickBtn:focus-visible {
+  opacity: 1;
+}
+
+.kanbanQuickBtn:hover {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.kanbanQuickMenu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  min-width: 162px;
+  padding: 5px;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 35;
+}
+
+.kanbanLoadMoreBtn {
+  height: 28px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.kanbanLoadMoreBtn:hover {
+  background-color: var(--raised);
+  color: var(--foreground);
+}
+
+/* Pointer Drag Ghost */
+.kanbanDragGhost {
+  position: fixed;
+  width: 248px;
+  padding: 9px 11px;
+  border-radius: var(--radius-lg);
+  background-color: var(--raised);
+  border: 1px solid var(--accent);
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* Guardrail Modals (Blocked Note / Reopen Confirm) */
+.kanbanModalBackdrop {
+  position: fixed;
+  inset: 0;
+  background-color: var(--scrim-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 70;
+  padding: 16px;
+}
+
+.kanbanModalCard {
+  width: 100%;
+  max-width: 390px;
+  padding: 16px 18px;
+  border-radius: var(--radius-modal);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kanbanModalHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.kanbanModalClose {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.kanbanModalClose:hover {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.kanbanModalSub {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.kanbanModalForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kanbanModalInput {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.kanbanModalInput:focus {
+  border-color: var(--accent);
+}
+
+.kanbanModalActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.kanbanModalCancelBtn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.kanbanModalCancelBtn:hover {
+  color: var(--foreground);
+}
+
+.kanbanModalConfirmBtn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--solid);
+  color: var(--solid-fg);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kanbanModalConfirmBtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Kanban Feedback Toast */
+.kanbanToast {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  max-width: 380px;
+  padding: 8px 12px;
+  border-radius: var(--radius-lg);
+  background-color: var(--raised);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  color: var(--foreground);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 45;
+}
+
+.kanbanToastError {
+  border-color: var(--ansi1);
+  color: var(--ansi1);
+}
+
+.kanbanToastClose {
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* --------------------------------------------------------------------------
+ * Archived Projects Collapsible Strip
+ * -------------------------------------------------------------------------- */
+.archivedSection {
+  flex-shrink: 0;
+}
+
+.archivedToggle {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-lg);
+  background-color: var(--background);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.archivedToggle:hover {
+  background-color: var(--surface);
+  color: var(--foreground);
+}
+
+.archivedList {
+  margin-top: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.archivedRow {
+  padding: 8px 11px;
+  border-radius: var(--radius-lg);
+  background-color: var(--background);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.archivedInfo {
+  min-width: 0;
+  flex: 1;
+}
+
+.archivedName {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.archivedMeta {
+  font-size: 10.5px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.restoreBtn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.restoreBtn:hover {
+  background-color: var(--raised);
+}
+
+/* --------------------------------------------------------------------------
+ * Recent Activity Feed (Right Aside on >=1140px / Bottom Footer on Narrow)
+ * -------------------------------------------------------------------------- */
+.activityAside {
+  width: 268px;
+  flex-shrink: 0;
+  border-radius: var(--radius-card);
+  background-color: var(--background);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.activityAsideHeader {
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.activityAsideTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.activityCollapseBtn {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dim);
+  cursor: pointer;
+}
+
+.activityCollapseBtn:hover {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.activityAsideList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.activityEmpty {
+  padding: 20px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.activityAsideItem {
+  padding: 7px 8px;
+  border-radius: var(--radius-lg);
+  transition: background-color var(--motion-fast) var(--ease-craft);
+}
+
+.activityAsideItemClickable {
+  cursor: pointer;
+}
+
+.activityAsideItemClickable:hover {
+  background-color: var(--hover);
+}
+
+.activityItemTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.activityItemPm {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activityItemTime {
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.activityItemTask {
+  margin-top: 1px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activityItemText {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Narrow / Collapsed Activity Footer */
+.activityFooter {
+  border-radius: var(--radius-xl);
+  background-color: var(--background);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.activityFooterToggle {
+  width: 100%;
+  height: 30px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.activityFooterToggle:hover {
+  background-color: var(--hover);
+  color: var(--foreground);
+}
+
+.activityFooterChevron {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+}
+
+.activityFooterList {
+  overflow-y: auto;
+  padding: 0 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.activityFooterRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+}
+
+.activityFooterRowClickable {
+  cursor: pointer;
+}
+
+.activityFooterRowClickable:hover {
+  background-color: var(--hover);
+}
+
+.activityFooterPm {
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.activityFooterText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.activityFooterTime {
+  font-size: 10.5px;
+  color: var(--dim);
+  flex-shrink: 0;
+}

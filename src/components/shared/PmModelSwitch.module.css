@@ -1,0 +1,187 @@
+.panel {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+  font-size: var(--font-size-md);
+  color: var(--foreground);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.primaryAction {
+  width: 100%;
+}
+
+.secondaryAction {
+  width: 100%;
+}
+
+.bannerLabel {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.chevron {
+  transition: transform var(--motion-fast) ease;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+  transition: transform var(--motion-fast) ease;
+}
+
+.statusNote {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.startingStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.startingStatus[data-mobile] {
+  background: var(--m-surface-2);
+  border-color: var(--m-line);
+  color: var(--m-ink-2);
+}
+
+.error {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--blocked);
+  overflow-wrap: anywhere;
+}
+
+.panel[data-banner] {
+  padding: var(--space-sm) var(--space-lg);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+/* Mobile monochrome token alignment — eliminates desktop bright blue bleed & giant 44px bricks */
+.panel[data-mobile] {
+  color: var(--m-ink);
+  --surface: var(--m-surface);
+  --foreground: var(--m-ink);
+  --raised: var(--m-surface-2);
+  --hover: var(--m-surface-2);
+  --muted: var(--m-ink-2);
+  --dim: var(--m-ink-3);
+  --border: var(--m-line-strong);
+  --border-subtle: var(--m-line);
+  --accent: var(--m-cta-bg);
+  --accent-fg: var(--m-cta-ink);
+  --solid: var(--m-cta-bg);
+  --solid-fg: var(--m-cta-ink);
+  --selected: var(--m-surface-2);
+  --blocked: var(--m-dot-warn);
+  gap: 10px;
+}
+
+.panel[data-mobile][data-banner] {
+  background: var(--m-surface);
+  border-bottom: 1px solid var(--m-line);
+}
+
+.panel[data-mobile] .triggerBtn {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-lg);
+  background: var(--m-surface-2);
+  border-color: var(--m-line);
+  color: var(--m-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.panel[data-mobile]:not([data-banner]) .triggerBtn {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.panel[data-mobile] .chipRow {
+  gap: 8px 6px;
+}
+
+.panel[data-mobile] .chip {
+  position: relative;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  font-weight: 500;
+  background: var(--m-surface);
+  border-color: var(--m-line-strong);
+  color: var(--m-ink-2);
+  touch-action: manipulation;
+}
+
+.panel[data-mobile] .chip::after {
+  content: '';
+  position: absolute;
+  inset: -6px -2px;
+}
+
+.panel[data-mobile] .chip[aria-pressed='true'] {
+  background: var(--m-cta-bg);
+  color: var(--m-cta-ink);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.panel[data-mobile] input {
+  font-size: 16px;
+}
+
+.panel .mobileInput {
+  min-height: 40px;
+  border-radius: var(--radius-lg);
+  border-color: var(--m-line-strong);
+  background: var(--m-surface);
+}
+
+.panel[data-mobile] .primaryAction {
+  min-height: 42px;
+  border-radius: var(--radius-lg);
+  font-size: 13.5px;
+  background: var(--m-cta-bg);
+  color: var(--m-cta-ink);
+}
+
+.panel[data-mobile] .secondaryAction {
+  min-height: 40px;
+  border-radius: var(--radius-lg);
+  font-size: 13px;
+  background: var(--m-surface-2);
+  border-color: var(--m-line);
+  color: var(--m-ink-2);
+}

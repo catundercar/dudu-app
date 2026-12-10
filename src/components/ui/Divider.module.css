@@ -1,0 +1,40 @@
+.horizontal {
+  width: 100%;
+  height: 1px;
+  background-color: var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.horizontalStrong {
+  background-color: var(--border);
+}
+
+.vertical {
+  width: 1px;
+  align-self: stretch;
+  background-color: var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.verticalStrong {
+  background-color: var(--border);
+}
+
+.labeled {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  width: 100%;
+  color: var(--dim);
+  font-size: var(--font-size-xs);
+}
+
+.line {
+  flex: 1;
+  height: 1px;
+  background-color: var(--border-subtle);
+}
+
+.lineStrong {
+  background-color: var(--border);
+}

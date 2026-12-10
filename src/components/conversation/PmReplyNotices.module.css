@@ -1,0 +1,120 @@
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.noticeIcon {
+  flex-shrink: 0;
+  color: var(--dim);
+}
+
+.failure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ansi1) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--ansi1) 28%, transparent);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.failureIcon {
+  flex-shrink: 0;
+  color: var(--ansi1);
+}
+
+.failureBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.failureTitle {
+  font-weight: 500;
+  color: var(--foreground);
+  flex-shrink: 0;
+}
+
+.failurePreview {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dismiss {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.dismiss:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
+.stack[data-mobile] .notice {
+  background: var(--m-surface);
+  border-color: var(--m-line);
+  color: var(--m-ink-2);
+}
+
+.stack[data-mobile] .noticeIcon {
+  color: var(--m-ink-3);
+}
+
+.stack[data-mobile] .failure {
+  background: color-mix(in srgb, var(--m-dot-warn) 8%, var(--m-surface));
+  border-color: color-mix(in srgb, var(--m-dot-warn) 28%, transparent);
+  color: var(--m-ink);
+}
+
+.stack[data-mobile] .failureIcon {
+  color: var(--m-dot-warn);
+}
+
+.stack[data-mobile] .failureTitle {
+  color: var(--m-ink);
+}
+
+.stack[data-mobile] .failurePreview {
+  color: var(--m-ink-3);
+}
+
+.stack[data-mobile] .dismiss {
+  color: var(--m-ink-3);
+}
+
+.stack[data-mobile] .dismiss:active {
+  background: var(--m-surface-2);
+  color: var(--m-ink);
+}

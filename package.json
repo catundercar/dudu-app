@@ -1,0 +1,49 @@
+{
+  "name": "dudu-app",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "sync:shared": "node scripts/sync-shared.mjs --apply",
+    "check:shared": "node scripts/sync-shared.mjs --check",
+    "gen:tokens": "node scripts/gen-tokens.mjs",
+    "check:tokens": "node scripts/gen-tokens.mjs --check",
+    "check:styles": "node scripts/check-style-redlines.mjs --mode error",
+    "check:privacy": "node scripts/check-privacy.mjs",
+    "tauri": "tauri",
+    "stage:win": "node scripts/stage-bundle-runtime.mjs --target windows",
+    "stage:mac": "node scripts/stage-bundle-runtime.mjs --target macos",
+    "build:win": "node scripts/stage-bundle-runtime.mjs --target windows && tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis",
+    "build:mac": "node scripts/stage-bundle-runtime.mjs --target macos && tauri build --bundles dmg,app",
+    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.2.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/xterm": "^6.0.0",
+    "lucide-react": "^0.475.0",
+    "marked": "^15.0.7",
+    "mermaid": "^12.4.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0",
+    "@types/node": "^22.13.0",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^26.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5",
+    "yaml": "^2.9.1"
+  }
+}

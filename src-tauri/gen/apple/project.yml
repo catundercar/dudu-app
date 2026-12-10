@@ -1,0 +1,131 @@
+name: dudu-app
+options:
+  bundleIdPrefix: io.github.catundercar.dudu
+  deploymentTarget:
+    iOS: 15.0
+fileGroups: [../../src]
+configs:
+  debug: debug
+  release: release
+settingGroups:
+  app:
+    base:
+      PRODUCT_NAME: dudu
+      PRODUCT_BUNDLE_IDENTIFIER: io.github.catundercar.dudu
+      CODE_SIGN_STYLE: Automatic
+      DEVELOPMENT_TEAM: ""
+targetTemplates:
+  app:
+    type: application
+    sources:
+      - path: Sources
+    scheme:
+      environmentVariables:
+        RUST_BACKTRACE: full
+        RUST_LOG: info
+    settings:
+      groups: [app]
+targets:
+  dudu-app_iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+      # Exclude built static libs: regenerating with xcodegen after a build
+      # otherwise turns the per-configuration libapp.a copies into colliding
+      # resources ("Multiple commands produce …/libapp.a"). They are linked
+      # via LIBRARY_SEARCH_PATHS, never bundled as resources.
+      - path: Externals
+        excludes: ["**/*.a"]
+      - path: dudu-app_iOS
+      - path: assets
+        buildPhase: resources
+        type: folder
+      - path: LaunchScreen.storyboard
+    info:
+      path: dudu-app_iOS/Info.plist
+      properties:
+        LSRequiresIPhoneOS: true
+        UILaunchStoryboardName: LaunchScreen
+        UIRequiredDeviceCapabilities: [arm64, metal]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleShortVersionString: 0.1.0
+        CFBundleVersion: "0.1.0"
+        NSCameraUsageDescription: "dudu 需要访问相机以扫描配对二维码或拍摄白板/问题截图发送给项目协调者。"
+        NSPhotoLibraryUsageDescription: "dudu 需要访问相册以选取图片或截图发送给项目协调者。"
+        NSLocalNetworkUsageDescription: "dudu 需要在局域网自动发现你的开发主机（dudu-daemon）以便一键配对连接。"
+        NSBonjourServices:
+          - _dudu._tcp
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: dev.dudu.app.deeplink
+            CFBundleURLSchemes:
+              - dudu
+    entitlements:
+      path: dudu-app_iOS/dudu-app_iOS.entitlements
+    scheme:
+      environmentVariables:
+        RUST_BACKTRACE: full
+        RUST_LOG: info
+    settings:
+      base:
+        ENABLE_BITCODE: false
+        ENABLE_DEBUG_DYLIB: false
+        ARCHS: [arm64]
+        VALID_ARCHS: arm64 
+        LIBRARY_SEARCH_PATHS[arch=x86_64]: $(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
+        LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
+        ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
+        EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+      groups: [app]
+    dependencies:
+      - framework: libapp.a
+        embed: false
+      - sdk: AVFoundation.framework
+      - sdk: CoreGraphics.framework
+      - sdk: Metal.framework
+      - sdk: Network.framework
+      - sdk: MetalKit.framework
+      - sdk: QuartzCore.framework
+      - sdk: Security.framework
+      - sdk: UIKit.framework
+      - sdk: WebKit.framework
+    preBuildScripts:
+      - script: |
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+          if [ -f "${SRCROOT}/.tauri/cli-options-server.json" ]; then
+            npm run -- tauri ios xcode-script -v --platform "${PLATFORM_DISPLAY_NAME:?}" --sdk-root "${SDKROOT:?}" --framework-search-paths "${FRAMEWORK_SEARCH_PATHS:?}" --header-search-paths "${HEADER_SEARCH_PATHS:?}" --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration "${CONFIGURATION:?}" ${FORCE_COLOR} ${ARCHS:?}
+          else
+            REPO_ROOT="$(cd "${SRCROOT}/../../.." && pwd)"
+            (cd "${REPO_ROOT}" && npm run build)
+            if [ "${PLATFORM_NAME:-}" = "iphonesimulator" ]; then
+              RUST_TARGET="aarch64-apple-ios-sim"
+            else
+              RUST_TARGET="aarch64-apple-ios"
+            fi
+            CARGO_FLAGS="--manifest-path ${SRCROOT}/../../Cargo.toml --lib --target ${RUST_TARGET} --features tauri/custom-protocol"
+            PROFILE_DIR="debug"
+            if [ "${CONFIGURATION}" = "release" ] || [ "${CONFIGURATION}" = "Release" ]; then
+              CARGO_FLAGS="${CARGO_FLAGS} --release"
+              PROFILE_DIR="release"
+            fi
+            cargo build ${CARGO_FLAGS}
+            mkdir -p "${SRCROOT}/Externals/arm64/${CONFIGURATION}"
+            cp "${SRCROOT}/../../target/${RUST_TARGET}/${PROFILE_DIR}/libdudu_app_lib.a" "${SRCROOT}/Externals/arm64/${CONFIGURATION}/libapp.a"
+          fi
+        name: Build Rust Code
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
+          - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a

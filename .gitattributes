@@ -1,0 +1,8 @@
+# Keep LF line endings across macOS, Linux, and Windows (core.autocrlf) for shared ESM, generated CSS, and scripts.
+*.js text eol=lf
+*.mjs text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.d.ts text eol=lf
+*.css text eol=lf
+*.json text eol=lf

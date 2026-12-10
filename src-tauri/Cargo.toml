@@ -1,0 +1,64 @@
+[package]
+name = "dudu-app"
+version = "0.1.0"
+description = "Native desktop client for dudu multi-agent project orchestration"
+authors = ["dudu"]
+license = "MIT"
+edition = "2021"
+default-run = "dudu-app"
+
+[lib]
+name = "dudu_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "dudu-app"
+path = "src/main.rs"
+
+[[bin]]
+name = "dudu-daemon"
+path = "src/bin/dudu-daemon.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", default-features = true , features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
+tokio = { version = "1", features = ["rt", "time", "sync"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "unstable"] }
+tokio = { version = "1", features = ["full"] }
+notify = "6"
+rfd = "0.15"
+base64 = "0.22"
+dirs = "5"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+axum = { version = "0.7", features = ["ws"] }
+tower-http = { version = "0.6", features = ["compression-gzip"] }
+futures-util = "0.3"
+portable-pty = "0.9"
+sha2 = "0.10"
+rand = "0.8"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFCGTypes", "std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAppearance", "NSApplication", "NSBitmapImageRep", "NSButton", "NSCell", "NSControl", "NSEvent", "NSImage", "NSImageRep", "NSMenu", "NSStatusBarButton", "NSStatusItem", "NSView", "NSWindow", "block2", "objc2-core-foundation", "std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSJSONSerialization", "NSObject", "NSString", "NSURL", "NSValue", "std"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter", "bitflags", "block2", "std"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["WKContentWorld", "WKFrameInfo", "WKScriptMessage", "WKScriptMessageHandler", "WKSnapshotConfiguration", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "block2", "objc2-app-kit", "objc2-core-foundation", "std"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.39"
+
+[target.'cfg(all(unix, not(target_os = "ios"), not(target_os = "android")))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dev-dependencies]
+tempfile = "3"
+tokio-tungstenite = "0.24"

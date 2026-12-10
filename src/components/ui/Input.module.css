@@ -1,0 +1,117 @@
+.field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--foreground);
+  transition:
+    border-color var(--motion-fast) var(--ease-craft),
+    box-shadow var(--motion-fast) var(--ease-craft),
+    background-color var(--motion-fast) var(--ease-craft);
+}
+
+.field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--selected);
+}
+
+.fieldError {
+  border-color: var(--ansi1);
+}
+
+.fieldError:focus-within {
+  border-color: var(--ansi1);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ansi1) 18%, transparent);
+}
+
+.fieldDisabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.size-sm {
+  height: 30px;
+  padding: 0 var(--space-md);
+  font-size: var(--font-size-md);
+  border-radius: var(--radius-md);
+}
+
+.size-md {
+  height: 36px;
+  padding: 0 10px;
+  font-size: var(--font-size-base);
+  border-radius: var(--radius-lg);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--foreground);
+  font-size: inherit;
+  line-height: var(--line-height-normal);
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--dim);
+}
+
+.slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.clearBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-xs);
+  color: var(--dim);
+  flex-shrink: 0;
+  transition: color var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+
+.clearBtn:hover {
+  color: var(--foreground);
+  background-color: var(--hover);
+}
+
+.textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: var(--space-md) 10px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-relaxed);
+  resize: vertical;
+  outline: none;
+  transition:
+    border-color var(--motion-fast) var(--ease-craft),
+    box-shadow var(--motion-fast) var(--ease-craft);
+}
+
+.textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--selected);
+}
+
+.textarea:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
