@@ -442,7 +442,8 @@ describe('iPad interactive 1:1 sidebar & workbench gestures integration', () => 
     expect(inlineSidebar.dataset.sidebarCollapsed).toBe('true');
     expect(inlineSidebar.dataset.sidebarWidth).toBe('0');
 
-    // 2. Pull in left slide-over drawer from left edge while right workbench stays open
+    // 2. Left-edge pull-in while right workbench is open -> mutually exclusive in tablet-compact:
+    // the inline sidebar returns and the right workbench closes (no stacked drawer + scrim).
     await act(async () => {
       dispatchSwipe(shell, [
         { x: 18, y: 320, t: 2000 },
@@ -453,22 +454,27 @@ describe('iPad interactive 1:1 sidebar & workbench gestures integration', () => 
     await waitMs(320);
     await flush();
 
-    expect(drawer.dataset.open).toBe('true');
-    expect(splitAside.dataset.panelOpen).toBe('true');
+    expect(drawer.dataset.open).toBe('false');
+    expect(splitAside.dataset.panelOpen).toBe('false');
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('false');
+    expect(inlineSidebar.dataset.sidebarWidth).toBe('236');
+    // Gesture proxy surfaces fully released (no inline override left to block taps)
+    expect(drawer.style.pointerEvents).toBe('');
+    expect(drawerScrim.style.opacity).toBe('');
 
-    // 3. Swipe left on drawer scrim -> dismisses slide-over drawer
+    // 3. Pull the right workbench back in -> left collapses again
     await act(async () => {
-      dispatchSwipe(drawerScrim, [
-        { x: 420, y: 320, t: 3000 },
-        { x: 320, y: 321, t: 3050 },
-        { x: 240, y: 322, t: 3100 },
+      dispatchSwipe(shell, [
+        { x: 1120, y: 320, t: 3000 },
+        { x: 1040, y: 321, t: 3040 },
+        { x: 900, y: 322, t: 3080 },
       ]);
     });
     await waitMs(320);
     await flush();
 
-    expect(drawer.dataset.open).toBe('false');
     expect(splitAside.dataset.panelOpen).toBe('true');
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('true');
 
     // 4. Swipe right inside open SplitWorkbench -> closes workbench & restores auto-collapsed left sidebar
     await act(async () => {
@@ -484,6 +490,191 @@ describe('iPad interactive 1:1 sidebar & workbench gestures integration', () => 
     expect(splitAside.dataset.panelOpen).toBe('false');
     expect(inlineSidebar.dataset.sidebarCollapsed).toBe('false');
     expect(inlineSidebar.dataset.sidebarWidth).toBe('236');
+  });
+
+  it('never leaves a stuck overlay after rebound, touchcancel, lost touchend, or backgrounding mid-gesture', async () => {
+    const shell = await mountIpadMiniLandscape();
+    const inlineSidebar = container!.querySelector<HTMLElement>('[data-testid="sidebar-inline-aside"]')!;
+    const splitAside = container!.querySelector<HTMLElement>('[data-testid="split-workbench-aside"]')!;
+    const drawer = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer"]')!;
+    const drawerScrim = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer-scrim"]')!;
+    const drawerPanel = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer-panel"]')!;
+    const revealLayer = container!.querySelector<HTMLElement>('[data-testid="adaptive-right-workbench-reveal"]')!;
+    const revealScrim = container!.querySelector<HTMLElement>(
+      '[data-testid="adaptive-right-workbench-reveal-scrim"]',
+    )!;
+    const revealPanel = container!.querySelector<HTMLElement>(
+      '[data-testid="adaptive-right-workbench-reveal-panel"]',
+    )!;
+    const drawerPanelWidth = drawerPanel.style.width;
+    const revealPanelWidth = revealPanel.style.width;
+    expect(drawerPanelWidth).toBe('244px');
+
+    const expectOverlaysAtRest = () => {
+      // Resting visuals come from CSS keyed on data-open; nothing inline may override them.
+      expect(drawer.dataset.open).toBe('false');
+      expect(drawer.style.pointerEvents).toBe('');
+      expect(drawer.dataset.gestureDragging).toBeUndefined();
+      expect(drawerScrim.style.opacity).toBe('');
+      expect(drawerPanel.style.transform).toBe('');
+      expect(drawerPanel.style.width).toBe(drawerPanelWidth);
+      expect(revealLayer.dataset.open).toBe('false');
+      expect(revealLayer.style.pointerEvents).toBe('');
+      expect(revealScrim.style.opacity).toBe('');
+      expect(revealPanel.style.transform).toBe('');
+      expect(revealPanel.style.width).toBe(revealPanelWidth);
+      expect(shell.dataset.sidebarGestureActive).toBeUndefined();
+      expect(document.body.style.userSelect).toBe('');
+    };
+
+    // Collapse the inline sidebar first so the left edge becomes a pull-in zone
+    await act(async () => {
+      dispatchSwipe(inlineSidebar, [
+        { x: 180, y: 260, t: 1000 },
+        { x: 150, y: 261, t: 1035 },
+        { x: 115, y: 262, t: 1075 },
+      ]);
+    });
+    await waitMs(320);
+    await flush();
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('true');
+
+    // 1. Short, slow left-edge pull that rebounds (not committed)
+    await act(async () => {
+      dispatchSwipe(shell, [
+        { x: 16, y: 300, t: 2000 },
+        { x: 40, y: 301, t: 2300 },
+        { x: 50, y: 302, t: 2600 },
+      ]);
+    });
+    await waitMs(320);
+    await flush();
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('true');
+    expectOverlaysAtRest();
+
+    // 2. Left-edge pull cancelled halfway by the system (touchcancel)
+    await act(async () => {
+      dispatchSwipe(
+        shell,
+        [
+          { x: 16, y: 300, t: 3000 },
+          { x: 90, y: 301, t: 3050 },
+          { x: 140, y: 302, t: 3100 },
+        ],
+        { cancel: true },
+      );
+    });
+    await waitMs(320);
+    await flush();
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('true');
+    expectOverlaysAtRest();
+
+    // 3. Right-edge pull that never receives touchend (lost to a system edge gesture),
+    //    followed by a fresh touch -> the stale drag is rolled back first
+    await act(async () => {
+      shell.dispatchEvent(
+        makeTouchEvent('touchstart', [{ clientX: 1120, clientY: 320, identifier: 1 }], 4000),
+      );
+      shell.dispatchEvent(
+        makeTouchEvent('touchmove', [{ clientX: 1060, clientY: 321, identifier: 1 }], 4040),
+      );
+    });
+    await waitMs(32);
+    expect(shell.dataset.sidebarGestureActive).toBe('right-open');
+    expect(revealLayer.style.pointerEvents).toBe('auto');
+    await act(async () => {
+      shell.dispatchEvent(
+        makeTouchEvent('touchstart', [{ clientX: 600, clientY: 400, identifier: 2 }], 5000),
+      );
+      shell.dispatchEvent(
+        makeTouchEvent('touchend', [{ clientX: 600, clientY: 400, identifier: 2 }], 5010),
+      );
+    });
+    await waitMs(320);
+    await flush();
+    expect(splitAside.dataset.panelOpen).toBe('false');
+    expectOverlaysAtRest();
+
+    // 4. App goes to background mid-drag (no touchend/touchcancel ever delivered)
+    await act(async () => {
+      shell.dispatchEvent(
+        makeTouchEvent('touchstart', [{ clientX: 16, clientY: 300, identifier: 3 }], 6000),
+      );
+      shell.dispatchEvent(
+        makeTouchEvent('touchmove', [{ clientX: 120, clientY: 301, identifier: 3 }], 6050),
+      );
+    });
+    await waitMs(32);
+    expect(shell.dataset.sidebarGestureActive).toBe('left-inline-open');
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    await waitMs(320);
+    await flush();
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('true');
+    expectOverlaysAtRest();
+
+    // 5. Touch target removed from the DOM mid-drag: touchend only reaches the detached node
+    const doomed = document.createElement('div');
+    inlineSidebar.parentElement!.appendChild(doomed);
+    Object.defineProperty(doomed, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 }),
+    });
+    await act(async () => {
+      doomed.dispatchEvent(
+        makeTouchEvent('touchstart', [{ clientX: 16, clientY: 300, identifier: 4 }], 7000),
+      );
+      doomed.dispatchEvent(
+        makeTouchEvent('touchmove', [{ clientX: 120, clientY: 301, identifier: 4 }], 7050),
+      );
+    });
+    await waitMs(32);
+    expect(shell.dataset.sidebarGestureActive).toBe('left-inline-open');
+    doomed.remove();
+    await act(async () => {
+      doomed.dispatchEvent(
+        makeTouchEvent('touchcancel', [{ clientX: 120, clientY: 301, identifier: 4 }], 7100),
+      );
+    });
+    await waitMs(320);
+    await flush();
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('true');
+    expectOverlaysAtRest();
+
+    // Still fully interactive afterwards: a real pull-in commits
+    await act(async () => {
+      dispatchSwipe(shell, [
+        { x: 16, y: 300, t: 8000 },
+        { x: 70, y: 302, t: 8050 },
+        { x: 140, y: 303, t: 8110 },
+      ]);
+    });
+    await waitMs(320);
+    await flush();
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('false');
+    expectOverlaysAtRest();
+  });
+
+  it('keeps resting drawer visuals in CSS keyed on data-open (not React inline styles)', async () => {
+    await mountIpadMiniLandscape();
+    const drawer = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer"]')!;
+    const drawerScrim = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer-scrim"]')!;
+    const drawerPanel = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer-panel"]')!;
+    expect(drawer.style.pointerEvents).toBe('');
+    expect(drawerScrim.style.opacity).toBe('');
+    expect(drawerPanel.style.transform).toBe('');
+
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const css = fs.readFileSync(path.resolve(__dirname, '../styles/theme.css'), 'utf8');
+    expect(css).toContain(".dudu-adaptive-drawer-layer[data-open='false'] {\n  pointer-events: none;");
+    expect(css).toContain(".dudu-adaptive-drawer-layer[data-open='false'] > .dudu-adaptive-drawer-scrim {\n  opacity: 0;");
+    expect(css).toContain(
+      ".dudu-adaptive-drawer-layer[data-open='false'] > .dudu-adaptive-drawer-panel {\n  transform: translate3d(-104%, 0, 0);",
+    );
+    expect(css).toContain(
+      '.dudu-adaptive-drawer-layer > .dudu-adaptive-right-reveal-panel {\n  transform: translate3d(104%, 0, 0);',
+    );
   });
 
   it('yields to horizontally scrollable <pre> inside right workbench when scroll room remains', async () => {

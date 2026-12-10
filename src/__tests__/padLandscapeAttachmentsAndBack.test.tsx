@@ -651,7 +651,7 @@ describe('Pad landscape attachments, LibraryIndexView upload, and WorkspaceShell
     expect(resolveWorkspaceBackAction(base)).toEqual({ kind: 'exit-app' });
   });
 
-  it('registers __DUDU_HANDLE_BACK__ on Android tablet landscape WorkspaceShell and unwinds drawer, workbench, and quick routes safely', async () => {
+  it('registers __DUDU_HANDLE_BACK__ on Android tablet landscape WorkspaceShell and unwinds workbench and quick routes safely', async () => {
     setUserAgent(
       'Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
       5,
@@ -671,7 +671,7 @@ describe('Pad landscape attachments, LibraryIndexView upload, and WorkspaceShell
     const win = window as WindowWithAndroidBack;
     expect(typeof win.__DUDU_HANDLE_BACK__).toBe('function');
 
-    // Open right workbench -> then open slide-over sidebar drawer
+    // Open right workbench
     const wbToggle = container!.querySelector<HTMLButtonElement>(
       '[data-testid="project-workbench-toggle-btn"]',
     );
@@ -681,31 +681,13 @@ describe('Pad landscape attachments, LibraryIndexView upload, and WorkspaceShell
     });
     await flush(4);
 
-    const expandLeftBtn = container!.querySelector<HTMLButtonElement>(
-      '[data-testid="project-expand-sidebar-btn"]',
-    );
-    expect(expandLeftBtn).not.toBeNull();
-    await act(async () => {
-      expandLeftBtn!.click();
-    });
-    await flush(4);
-
     const drawer = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer"]');
     const splitAside = container!.querySelector<HTMLElement>('[data-testid="split-workbench-aside"]');
-    expect(drawer?.dataset.open).toBe('true');
-    expect(splitAside?.dataset.panelOpen).toBe('true');
-
-    // Back #1: closes slide-over drawer first, keeps right workbench open
-    let consumed = false;
-    await act(async () => {
-      consumed = Boolean(win.__DUDU_HANDLE_BACK__?.());
-    });
-    await flush(4);
-    expect(consumed).toBe(true);
     expect(drawer?.dataset.open).toBe('false');
     expect(splitAside?.dataset.panelOpen).toBe('true');
 
-    // Back #2: closes right workbench
+    // Back #1: closes right workbench
+    let consumed = false;
     await act(async () => {
       consumed = Boolean(win.__DUDU_HANDLE_BACK__?.());
     });

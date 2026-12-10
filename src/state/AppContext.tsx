@@ -36,6 +36,7 @@ import {
   backToIndex,
   BOARD_VIEW_MODE_STORAGE_KEY,
   type BoardViewMode,
+  closeSidePanel,
   createSidePanelState,
   deriveWorkbenchTabTitle,
   dismissAdaptiveSidebarDrawer,
@@ -74,6 +75,7 @@ import {
   readStoredPmReplyCursors,
   readStoredSidebarWidth,
   reconcileAdaptiveSidebar,
+  shouldCloseRightWorkbenchOnLeftOpen,
   resetPanelModeSize,
   resolveAdaptiveLayout,
   resolveProjectSlug,
@@ -809,8 +811,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     rightOpen: false,
   });
 
+  // Assigned once `dispatchSidePanel` exists below; closes the right workbench so opening the
+  // left sidebar in `tablet-compact` never stacks both side columns.
+  const closeRightWorkbenchForLeftRef = useRef<() => void>(() => {});
+
   const toggleSidebar = useCallback(() => {
     const ctx = toggleSidebarRef.current;
+    if (shouldCloseRightWorkbenchOnLeftOpen({ mode: ctx.mode, rightWorkbenchOpen: ctx.rightOpen })) {
+      closeRightWorkbenchForLeftRef.current();
+    }
     setSidebarCoord((prev) =>
       toggleAdaptiveSidebar(prev, {
         mode: ctx.mode,
@@ -1250,6 +1259,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [sidePanelScopeKey, defaultSidePanelOpen],
   );
+  closeRightWorkbenchForLeftRef.current = () => dispatchSidePanel(closeSidePanel);
 
   // Cleanly reap dedicated workbench shells when their Terminal tab is closed
   // (including tabs restored from storage immediately after reload),
