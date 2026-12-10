@@ -21,6 +21,7 @@ const RELEASE_FILES = [
   'dudu-windows-x64-setup.exe',
   'dudu-windows-x64.msi',
   'dudu-daemon-windows-x64.exe',
+  'dudu-android-arm64.apk',
 ];
 
 it('runs only for v* tags, after version, test and privacy checks', () => {
@@ -31,11 +32,12 @@ it('runs only for v* tags, after version, test and privacy checks', () => {
   expect(runs(jobs.verify)).toMatch(/npm run typecheck && npm test/);
   expect(jobs['build-macos'].needs).toBe('verify');
   expect(jobs['build-windows'].needs).toBe('verify');
-  expect(jobs['draft-release'].needs).toEqual(['build-macos', 'build-windows']);
+  expect(jobs['build-android'].needs).toBe('verify');
+  expect(jobs['draft-release'].needs).toEqual(['build-macos', 'build-windows', 'build-android']);
 });
 
 it('uploads exactly the fixed release file names to a draft release', () => {
-  const uploaded = [jobs['build-macos'], jobs['build-windows']]
+  const uploaded = [jobs['build-macos'], jobs['build-windows'], jobs['build-android']]
     .flatMap(job => job.steps.filter(s => s.uses?.startsWith('actions/upload-artifact')))
     .flatMap(s => s.with!.path.trim().split('\n').map(p => path.posix.basename(p.trim())));
   expect(uploaded).toEqual(RELEASE_FILES);
@@ -46,8 +48,19 @@ it('uploads exactly the fixed release file names to a draft release', () => {
   const create = step(release, 'Create draft GitHub Release').run!;
   expect(create).toContain('gh release create "$GITHUB_REF_NAME" --draft');
   expect(create).not.toMatch(/--draft=false|release edit|--latest/);
-  const attached = create.split(/\s+/).filter(word => /^[\w.-]+\.(dmg|gz|exe|msi|txt)$/.test(word));
+  const attached = create.split(/\s+/).filter(word => /^[\w.-]+\.(dmg|gz|exe|msi|apk|txt)$/.test(word));
   expect(attached).toEqual([...RELEASE_FILES, 'SHA256SUMS.txt']);
+});
+
+it('signs the APK with the release key and refuses a debug-signed one', () => {
+  const android = jobs['build-android'];
+  const required = step(android, 'Require the signing secrets');
+  for (const secret of ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']) {
+    expect(JSON.stringify((required as Step & { env?: Record<string, string> }).env)).toContain(`secrets.${secret}`);
+  }
+  expect(android.steps.findIndex(s => s.name === 'Require the signing secrets')).toBe(1);
+  expect(step(android, 'Check the APK signature').run).toContain('CN=Android Debug');
+  expect(step(android, 'Remove the keystore').run).toContain('keystore.properties');
 });
 
 it('fails the version check unless the tag matches package.json, Cargo.toml and tauri.conf.json', () => {
