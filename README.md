@@ -97,6 +97,21 @@ npx tauri android build --apk --target aarch64
 
 See [SECURITY.md](SECURITY.md) for the gateway's network model and how to report vulnerabilities.
 
+## Acknowledgements
+
+dudu is built on other people's open-source work. Thank you to:
+
+- [Herdr Core](https://herdr.dev) (Apache-2.0), the terminal and session runtime the agents run in
+- [Tauri](https://tauri.app) (MIT or Apache-2.0), the desktop and mobile app framework
+- [React](https://react.dev) and [Vite](https://vite.dev) (MIT), the interface and its build
+- [xterm.js](https://xtermjs.org) (MIT), the terminals
+- [Mermaid](https://mermaid.js.org) (MIT), the flowcharts and diagrams
+- [marked](https://marked.js.org) (MIT), Markdown rendering
+- [Lucide](https://lucide.dev) (ISC), the icons
+- [CPython](https://www.python.org) (PSF License), built by [python-build-standalone](https://github.com/astral-sh/python-build-standalone) (MPL-2.0), the bundled Python
+- [Tokio](https://tokio.rs), [reqwest](https://github.com/seanmonstar/reqwest) and [Serde](https://serde.rs) (MIT, some also Apache-2.0), on the Rust side
+- [VitePress](https://vitepress.dev) (MIT), the documentation site
+
 ## License
 
 [MIT](LICENSE) © 2026 catundercar

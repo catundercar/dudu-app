@@ -162,6 +162,10 @@ HOME = f"""  <main class="home">
         <p><strong>首个版本正在路上。</strong>在此之前，你可以<a href="/docs/zh/build-from-source">从源码编译</a>，或者在 <a href="{GH}">GitHub 仓库</a>点 Watch → Custom → Releases 等发布通知。</p>
       </div>
     </section>
+    <section class="wrap prose" id="thanks">
+      <h2>致谢</h2>
+      <p>dudu 用到了很多开源软件，特别要感谢 <a href="https://herdr.dev">Herdr Core</a>、<a href="https://tauri.app">Tauri</a>、<a href="https://react.dev">React</a>、<a href="https://xtermjs.org">xterm.js</a> 和 <a href="https://mermaid.js.org">Mermaid</a>。完整名单在 <a href="https://github.com/catundercar/dudu-app#acknowledgements">README</a> 里。</p>
+    </section>
   </main>"""
 
 DOWNLOAD = f"""  <main class="page">
