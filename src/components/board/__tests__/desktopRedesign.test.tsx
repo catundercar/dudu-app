@@ -397,15 +397,17 @@ describe('Desktop UI Redesign v2', () => {
       root.render(
         <AppProvider>
           <BoardView />
-          <BoardTokenShelf
-            lang="en"
-            tokenData={SAMPLE_TOKENS}
-            scope="__all__"
-            pms={[]}
-            expanded={true}
-            onToggleExpanded={() => undefined}
-            onSelectThread={onSelectThread}
-          />
+          <div data-testid="standalone-token-shelf">
+            <BoardTokenShelf
+              lang="en"
+              tokenData={SAMPLE_TOKENS}
+              scope="__all__"
+              pms={[]}
+              expanded={true}
+              onToggleExpanded={() => undefined}
+              onSelectThread={onSelectThread}
+            />
+          </div>
         </AppProvider>,
       );
     });
@@ -423,9 +425,10 @@ describe('Desktop UI Redesign v2', () => {
     expect(container.querySelector('[data-testid="token-kpi-cache"]')?.textContent).toContain('91.2%');
     expect(container.querySelector('[data-testid="token-bar-chart"]')).toBeTruthy();
 
-    // Thread click-through in breakdown list
+    // Thread click-through in breakdown list. BoardView renders its own shelf (expanded via the
+    // stored preference above), so target the standalone shelf that owns the onSelectThread spy.
     const rowBtn = container.querySelector<HTMLButtonElement>(
-      '[data-testid="token-breakdown-list"] button',
+      '[data-testid="standalone-token-shelf"] [data-testid="token-breakdown-list"] button',
     );
     expect(rowBtn).toBeTruthy();
     await act(async () => {
@@ -921,7 +924,9 @@ describe('Desktop UI Redesign v2', () => {
 
     act(() => root.unmount());
 
-    // Windows keeps compact 52px rail
+    // Windows keeps compact 52px rail. The macOS half persisted collapsed=true; start this
+    // mount from the default expanded state so the toggle below collapses it again.
+    window.localStorage?.removeItem('dudu.sidebarCollapsed');
     vi.spyOn(tauriBridge, 'appBootstrap').mockResolvedValue({
       platform: 'windows',
       homeDir: 'C:\\Users\\user',
