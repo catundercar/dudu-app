@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>下载 · dudu</title>
+  <meta name="description" content="下载 macOS（Apple 芯片）和 Windows 版 dudu，校验文件并完成首次打开。">
+  <meta name="theme-color" content="#0a0a0c">
+  <link rel="canonical" href="https://getdudu.app/zh/download/">
+  <link rel="alternate" hreflang="en" href="https://getdudu.app/download/">
+  <link rel="alternate" hreflang="zh-CN" href="https://getdudu.app/zh/download/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="dudu">
+  <meta property="og:title" content="下载 · dudu">
+  <meta property="og:description" content="下载 macOS（Apple 芯片）和 Windows 版 dudu，校验文件并完成首次打开。">
+  <meta property="og:url" content="https://getdudu.app/zh/download/">
+  <meta property="og:image" content="https://getdudu.app/assets/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="/assets/favicon.png">
+  <link rel="apple-touch-icon" href="/assets/icon.png">
+  <script src="/assets/lang.js"></script>
+  <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/release.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/zh/"><img src="/assets/icon.png" alt="" width="28" height="28">dudu</a>
+      <nav class="nav" aria-label="主导航">
+        <a href="/docs/zh/">文档</a>
+        <a href="/zh/download/" aria-current="page">下载</a>
+        <a href="/zh/support/">支持</a>
+        <a href="https://github.com/catundercar/dudu-app">GitHub</a>
+        <a class="lang" href="/download/" hreflang="en" lang="en">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="wrap">
+      <h1>下载 dudu</h1>
+      <p class="updated needs-release">下面的链接始终指向 GitHub 上的最新版本<span class="version-wrap">，当前是 <span class="version"></span></span>。</p>
+      <div class="no-release note"><p><strong>首个版本正在路上。</strong>发布后本页的链接才能下载。在此之前，你可以<a href="/docs/zh/">从源码编译</a>，或者在 <a href="https://github.com/catundercar/dudu-app">GitHub 仓库</a>点 Watch → Custom → Releases 等发布通知。</p></div>
+
+      <div class="grid">
+        <div class="card">
+          <h3>macOS</h3>
+          <p>Apple 芯片（M1 及以后），macOS 11 及以上。</p>
+          <div class="meta">dudu-macos-aarch64.dmg</div>
+          <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-macos-aarch64.dmg">下载 .dmg</a>
+        </div>
+        <div class="card">
+          <h3>Windows</h3>
+          <p>Windows 10 或 11，64 位（x64）。</p>
+          <div class="meta">dudu-windows-x64-setup.exe</div>
+          <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-windows-x64-setup.exe">下载安装程序（.exe）</a>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>文件</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><a href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-macos-aarch64.dmg"><code>dudu-macos-aarch64.dmg</code></a></td><td>macOS 磁盘映像，Apple 芯片</td></tr>
+            <tr><td><a href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-windows-x64-setup.exe"><code>dudu-windows-x64-setup.exe</code></a></td><td>Windows 安装程序（推荐）</td></tr>
+            <tr><td><a href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-windows-x64.msi"><code>dudu-windows-x64.msi</code></a></td><td>Windows Installer 安装包，适合统一部署或脚本安装</td></tr>
+            <tr><td><a href="https://github.com/catundercar/dudu-app/releases/latest/download/SHA256SUMS.txt"><code>SHA256SUMS.txt</code></a></td><td>本版本所有文件的 SHA-256 校验值</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>历史版本和更新说明：<a href="https://github.com/catundercar/dudu-app/releases">GitHub Releases</a>。</p>
+
+      <div class="note">
+        <p><strong>安装包还没有签名。</strong>dudu 目前没有 Apple Developer ID 签名，也没有 Windows 代码签名证书，所以第一次打开时 macOS 和 Windows 会警告。请只从本页或 GitHub Releases 下载，并在打开前校验文件。</p>
+      </div>
+
+      <h2>校验下载的文件</h2>
+      <p>把 <code>SHA256SUMS.txt</code> 和下载的文件放在同一个文件夹里，再对比校验值。</p>
+      <h3>macOS（终端）</h3>
+<pre><code>cd ~/Downloads
+shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code></pre>
+      <p>你下载的那个文件对应的那一行应该以 <code>OK</code> 结尾。</p>
+      <h3>Windows（PowerShell）</h3>
+<pre><code>cd $HOME\Downloads
+Get-FileHash .\dudu-windows-x64-setup.exe -Algorithm SHA256
+Select-String dudu-windows-x64-setup.exe .\SHA256SUMS.txt</code></pre>
+      <p>两个哈希值应该一致（不区分大小写）。</p>
+
+      <h2>在 macOS 上安装（Apple 芯片）</h2>
+      <ol>
+        <li>打开 <code>dudu-macos-aarch64.dmg</code>，把 <strong>dudu</strong> 拖进“<strong>应用程序</strong>”。</li>
+        <li>在访达里打开“<strong>应用程序</strong>”，按住 Control 点按（或右键点按）<strong>dudu</strong>，选择“<strong>打开</strong>”，在弹出的对话框里再点一次“<strong>打开</strong>”。只需要做一次。</li>
+        <li>在 macOS 15（Sequoia）及以后，对话框可能只有“<strong>完成</strong>”和“<strong>移到废纸篓</strong>”。点“<strong>完成</strong>”，打开“<strong>系统设置 → 隐私与安全性</strong>”，滚动到关于 dudu 的提示，点“<strong>仍要打开</strong>”并确认。</li>
+      </ol>
+      <p>如果 macOS 仍然拒绝，或者提示应用“已损坏，无法打开”，清除 macOS 给下载文件加的隔离标记，再打开 dudu：</p>
+<pre><code>xattr -dr com.apple.quarantine /Applications/dudu.app</code></pre>
+      <p>这只清除 dudu 的下载标记，不会改动任何系统级安全设置。</p>
+      <p>macOS 版 dudu 只支持 Apple 芯片，暂时没有 Intel 版。</p>
+
+      <h2>在 Windows 上安装</h2>
+      <ol>
+        <li>运行 <code>dudu-windows-x64-setup.exe</code>（或 <code>dudu-windows-x64.msi</code>）。</li>
+        <li>如果 Microsoft Defender SmartScreen 显示“<strong>Windows 已保护你的电脑</strong>”，点“<strong>更多信息</strong>”，确认文件名无误，再点“<strong>仍要运行</strong>”。</li>
+        <li>按安装程序的提示完成安装，之后 dudu 会出现在开始菜单里。</li>
+      </ol>
+      <p>对于新发布、下载量还少的未签名应用，SmartScreen 都会这样提示。如果你所在的组织禁止运行未签名应用，请联系管理员，或从源码编译。</p>
+
+      <h2>iPhone 和 iPad</h2>
+      <p>手机和平板客户端连接的是你 Mac 上运行的 dudu。在 Mac 应用侧栏底部点 <strong>Daemon</strong>（或 <strong>iOS</strong>）开始配对，手机或平板输入一次性的 8 位配对码即可加入。iPhone 和 iPad 应用暂未上架 App Store，目前需要用 Xcode 从源码编译，步骤见<a href="/docs/zh/">文档</a>。</p>
+
+      <h2>从源码编译</h2>
+      <p>全部代码都在 <a href="https://github.com/catundercar/dudu-app">GitHub 仓库</a>，编译步骤见仓库的 README 和<a href="/docs/zh/">文档</a>。</p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>dudu · MIT 许可</span>
+      <nav aria-label="页脚">
+        <a href="/docs/zh/">文档</a>
+        <a href="/zh/download/">下载</a>
+        <a href="/zh/support/">支持</a>
+        <a href="/zh/privacy/">隐私</a>
+        <a href="https://github.com/catundercar/dudu-app">GitHub</a>
+        <a href="/download/" hreflang="en" lang="en">English</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

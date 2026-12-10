@@ -12,21 +12,25 @@
   <meta property="og:title" content="Download dudu for Mac and Windows">
   <meta property="og:description" content="Download dudu for macOS (Apple Silicon) and Windows, and how to open the unsigned builds.">
   <meta property="og:url" content="https://getdudu.app/download/">
-  <meta property="og:image" content="https://getdudu.app/assets/screens/mac-threads.jpg">
+  <meta property="og:image" content="https://getdudu.app/assets/og.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="apple-touch-icon" href="/assets/icon.png">
+  <script src="/assets/lang.js"></script>
   <link rel="stylesheet" href="/assets/site.css">
+  <link rel="alternate" hreflang="zh-CN" href="https://getdudu.app/zh/download/">
+  <script src="/assets/release.js" defer></script>
 </head>
 <body>
   <header class="site-header">
     <div class="wrap">
       <a class="brand" href="/"><img src="/assets/icon.png" alt="" width="28" height="28">dudu</a>
       <nav class="nav" aria-label="Main">
+        <a href="/docs/">Docs</a>
         <a href="/download/" aria-current="page">Download</a>
         <a href="/support/">Support</a>
-        <a href="/privacy/">Privacy</a>
         <a href="https://github.com/catundercar/dudu-app">GitHub</a>
+        <a class="lang" href="/zh/download/" hreflang="zh-CN" lang="zh-CN">中文</a>
       </nav>
     </div>
   </header>
@@ -34,7 +38,8 @@
   <main class="page">
     <div class="wrap">
       <h1>Download dudu</h1>
-      <p class="updated">The links below always point to the latest release on GitHub.</p>
+      <p class="updated needs-release">The links below always point to the latest release on GitHub<span class="version-wrap">, currently <span class="version"></span></span>.</p>
+      <div class="no-release note"><p><strong>The first release is on its way.</strong> The links on this page start working when it is published. Until then you can <a href="/docs/">build dudu from source</a>, or watch the <a href="https://github.com/catundercar/dudu-app">GitHub repository</a> (Watch → Custom → Releases).</p></div>
 
       <div class="grid">
         <div class="card">
@@ -100,10 +105,10 @@ Select-String dudu-windows-x64-setup.exe .\SHA256SUMS.txt</code></pre>
       <p>SmartScreen shows this warning for new, unsigned apps that few people have downloaded yet. If your organization blocks unsigned apps, ask your administrator, or build dudu from source.</p>
 
       <h2>iPhone and iPad</h2>
-      <p>The phone and tablet clients connect to dudu running on your Mac. In the Mac app, click <strong>Daemon</strong> (or <strong>iOS</strong>) at the bottom of the sidebar to start pairing; the phone or tablet joins with a one-time 8-digit code. See the <a href="https://github.com/catundercar/dudu-app#readme">README</a> for the current state of the mobile clients.</p>
+      <p>The phone and tablet clients connect to dudu running on your Mac. In the Mac app, click <strong>Daemon</strong> (or <strong>iOS</strong>) at the bottom of the sidebar to start pairing; the phone or tablet joins with a one-time 8-digit code. The iPhone and iPad apps are not in the App Store yet; for now you build them from source with Xcode, as the <a href="/docs/">docs</a> explain.</p>
 
       <h2>Build from source</h2>
-      <p>Everything is in the <a href="https://github.com/catundercar/dudu-app">GitHub repository</a>, with build steps in its README.</p>
+      <p>Everything is in the <a href="https://github.com/catundercar/dudu-app">GitHub repository</a>, with build steps in its README and in the <a href="/docs/">docs</a>.</p>
     </div>
   </main>
 
@@ -111,10 +116,12 @@ Select-String dudu-windows-x64-setup.exe .\SHA256SUMS.txt</code></pre>
     <div class="wrap">
       <span>dudu · MIT licensed</span>
       <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
         <a href="/download/">Download</a>
         <a href="/support/">Support</a>
         <a href="/privacy/">Privacy</a>
         <a href="https://github.com/catundercar/dudu-app">GitHub</a>
+        <a href="/zh/download/" hreflang="zh-CN" lang="zh-CN">中文</a>
       </nav>
     </div>
   </footer>

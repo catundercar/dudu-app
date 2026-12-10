@@ -3,30 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>dudu: coordinate your coding agents from Mac, iPhone and iPad</title>
-  <meta name="description" content="dudu is a desktop and mobile client for running a project coordinator and its coding agents (Claude Code, Codex, Antigravity) on your own machine.">
+  <title>dudu: dispatch coding agents on the Mac, decide on your phone</title>
+  <meta name="description" content="dudu is a free, open-source app that runs a project coordinator and its coding agents (Claude Code, Codex, Antigravity) on your own Mac, with iPhone and iPad clients for decisions and reviews.">
   <meta name="theme-color" content="#0a0a0c">
   <link rel="canonical" href="https://getdudu.app/">
+  <link rel="alternate" hreflang="en" href="https://getdudu.app/">
+  <link rel="alternate" hreflang="zh-CN" href="https://getdudu.app/zh/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="dudu">
-  <meta property="og:title" content="dudu: coordinate your coding agents from Mac, iPhone and iPad">
-  <meta property="og:description" content="dudu is a desktop and mobile client for running a project coordinator and its coding agents (Claude Code, Codex, Antigravity) on your own machine.">
+  <meta property="og:title" content="dudu: dispatch on the Mac, decide on your phone">
+  <meta property="og:description" content="One coordinator for Claude Code, Codex and Antigravity. Open source, runs on your own machine.">
   <meta property="og:url" content="https://getdudu.app/">
-  <meta property="og:image" content="https://getdudu.app/assets/screens/mac-threads.jpg">
+  <meta property="og:image" content="https://getdudu.app/assets/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="apple-touch-icon" href="/assets/icon.png">
+  <script src="/assets/lang.js"></script>
   <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/release.js" defer></script>
 </head>
 <body>
   <header class="site-header">
     <div class="wrap">
       <a class="brand" href="/"><img src="/assets/icon.png" alt="" width="28" height="28">dudu</a>
       <nav class="nav" aria-label="Main">
+        <a href="/docs/">Docs</a>
         <a href="/download/">Download</a>
         <a href="/support/">Support</a>
-        <a href="/privacy/">Privacy</a>
         <a href="https://github.com/catundercar/dudu-app">GitHub</a>
+        <a class="lang" href="/zh/" hreflang="zh-CN" lang="zh-CN">中文</a>
       </nav>
     </div>
   </header>
@@ -35,74 +42,161 @@
     <section class="hero">
       <div class="wrap">
         <span class="eyebrow"><span class="dot"></span>Free and open source · runs on your own machine</span>
-        <h1>One coordinator for all your coding agents.</h1>
-        <p class="lead">Tell dudu what to build. Its project coordinator splits the work into threads for Claude Code, Codex and Antigravity, asks you only when it needs a decision, and shows every diff before anything lands. Follow along on your Mac, iPhone or iPad.</p>
+        <h1><span class="keep">Dispatch on the Mac.</span> <span class="keep">Decide on your phone.</span></h1>
+        <p class="lead">dudu's coordinator turns one request into parallel threads for Claude Code, Codex and Antigravity. It asks you only when a decision is needed, and every change waits as a diff for you to read.</p>
         <div class="actions">
-          <a class="button primary" href="/download/">Download for Mac or Windows</a>
-          <a class="button" href="https://github.com/catundercar/dudu-app">View source on GitHub</a>
+          <a class="button primary needs-release" href="/download/">Download for macOS <small class="version"></small></a>
+          <a class="button primary no-release" href="https://github.com/catundercar/dudu-app/releases">First release coming soon</a>
+          <a class="button" href="/docs/">Read the docs</a>
+        </div>
+        <p class="fine">Apple Silicon Macs and Windows 10/11 · <a href="https://github.com/catundercar/dudu-app">source on GitHub</a></p>
+      </div>
+    </section>
+
+    <figure class="wrap hero-shot">
+      <img src="/assets/screens/mac-40.jpg" width="1380" height="860" alt="dudu on Mac: the coordinator has split a request into three threads, and one of them is waiting on a question card with a recommended option.">
+      <figcaption>One request, three threads, one question for you. Recorded in a demo project.</figcaption>
+    </figure>
+
+    <section class="section" id="how">
+      <div class="wrap">
+        <h2>How it works</h2>
+        <div class="steps">
+          <div class="step">
+            <div class="text">
+              <span class="num">01 · ASK</span>
+              <h3>Say what you want, in plain words.</h3>
+              <p>The coordinator reads the codebase before it answers, and replies with a plan you can check: flowcharts, tables and the files involved.</p>
+            </div>
+            <figure><img src="/assets/screens/mac-14.jpg" width="1380" height="860" loading="lazy" alt="The coordinator answers a question about a billing flow with a flowchart and a table of files."></figure>
+          </div>
+          <div class="step">
+            <div class="text">
+              <span class="num">02 · SPLIT</span>
+              <h3>Independent pieces run at the same time.</h3>
+              <p>Each piece becomes a thread on the agent that suits it, here Claude Code, Codex and Antigravity, working in parallel on their own branches.</p>
+            </div>
+            <figure><img src="/assets/screens/mac-31.jpg" width="1380" height="860" loading="lazy" alt="Three threads dispatched to Claude Code, Codex and Antigravity, listed as working in the thread panel."></figure>
+          </div>
+          <div class="step">
+            <div class="text">
+              <span class="num">03 · DECIDE</span>
+              <h3>You only get asked what needs you.</h3>
+              <p>When a thread needs a call, a question card with a recommended option lands in your inbox. Answer it on the Mac, iPhone or iPad, and the other screens follow.</p>
+            </div>
+            <figure class="phone"><img src="/assets/screens/iphone-inbox.jpg" width="600" height="1304" loading="lazy" alt="dudu on iPhone: the inbox shows a decision waiting, with the recommended option first."></figure>
+          </div>
+          <div class="step">
+            <div class="text">
+              <span class="num">04 · REVIEW</span>
+              <h3>Nothing lands unseen.</h3>
+              <p>Read every change file by file, and see which thread did what, on which agent, and how many tests passed.</p>
+            </div>
+            <figure><img src="/assets/screens/mac-93.jpg" width="1380" height="860" loading="lazy" alt="All three threads finished; a summary table lists each thread, its agent and its passing tests."></figure>
+          </div>
         </div>
       </div>
     </section>
 
-    <section class="wrap shots" aria-label="Screenshots">
-      <figure class="shot mac">
-        <img src="/assets/screens/mac-threads.jpg" width="1380" height="860" alt="dudu on Mac: the coordinator splits a request into three threads, each running on a different coding agent, with the thread list on the right.">
-        <figcaption>Mac: one request becomes three threads, each on its own agent.</figcaption>
-      </figure>
-      <div class="devices">
-        <figure class="shot phone">
-          <img src="/assets/screens/iphone-inbox.jpg" width="600" height="1304" loading="lazy" alt="dudu on iPhone: the inbox shows a decision waiting on you, with the recommended option first.">
-          <figcaption>iPhone: decisions wait in your inbox.</figcaption>
-        </figure>
-        <figure class="shot tablet">
-          <img src="/assets/screens/ipad-thread.jpg" width="1032" height="1376" loading="lazy" alt="dudu on iPad: a coordinator reply with a flowchart and a table, followed by a question card with two options.">
-          <figcaption>iPad: diagrams, tables and question cards in the conversation.</figcaption>
-        </figure>
+    <section class="section" id="screens">
+      <div class="wrap">
+        <h2>Your Mac does the work. Every screen can follow.</h2>
+        <p class="sub">Pair an iPhone or iPad with a one-time 8-digit code. It talks to your own Mac over your network or a private tunnel such as Tailscale. There is no dudu server in between.</p>
+        <div class="screens">
+          <figure class="shot phone">
+            <img src="/assets/screens/iphone-diff.jpg" width="600" height="1304" loading="lazy" alt="dudu on iPhone: a diff of a new React component, shown file by file.">
+            <figcaption>iPhone: read the diff.</figcaption>
+          </figure>
+          <figure class="shot tablet">
+            <img src="/assets/screens/ipad-thread.jpg" width="1032" height="1376" loading="lazy" alt="dudu on iPad: a coordinator reply with a flowchart and a table, followed by a question card with two options.">
+            <figcaption>iPad: the full conversation, diagrams included.</figcaption>
+          </figure>
+        </div>
       </div>
     </section>
 
-    <section class="section">
+    <section class="section" id="local">
       <div class="wrap">
-        <h2>What dudu does</h2>
-        <p class="sub">dudu is a client for a coordinator that runs on your own machine. It works from your local ledger and terminals, not a cloud service.</p>
+        <h2>Yours, on your machine</h2>
         <div class="grid">
           <div class="card">
-            <h3>Plan, then split</h3>
-            <p>The coordinator maps the codebase, proposes a plan and hands independent pieces to separate threads that run in parallel.</p>
+            <h3>No account, no cloud</h3>
+            <p>Projects, conversations, terminals and diffs live on your computer. dudu has no server and collects nothing.</p>
           </div>
           <div class="card">
-            <h3>Question cards</h3>
-            <p>When a thread needs a decision, you get a card with options and a recommendation. Answer it from any device.</p>
+            <h3>Your agents, your sign-ins</h3>
+            <p>Claude Code, Codex and Antigravity run locally under your own accounts, exactly as they do in your terminal.</p>
           </div>
           <div class="card">
-            <h3>Review every diff</h3>
-            <p>Each thread works on its own branch. Read the changes, file by file, before anything is merged.</p>
-          </div>
-          <div class="card">
-            <h3>Mac, iPhone and iPad</h3>
-            <p>Pair a phone or tablet with your Mac using a one-time 8-digit code, over your own network or private tunnel.</p>
+            <h3>Open source</h3>
+            <p>MIT licensed. Read the code, build it yourself, change what you need.</p>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section class="section" id="requirements">
+      <div class="wrap">
+        <h2>What you need</h2>
+        <ul class="checks">
+          <li>A Mac with Apple Silicon and macOS 11 or later, or a Windows 10/11 PC (x64).</li>
+          <li>The coding agents you want to use, installed and signed in. <span>For example Claude Code, Codex or Antigravity.</span></li>
+          <li>That's it for the desktop app. <span>The herdr-core runtime and Python come bundled; Environment Setup checks Python, Git and herdr-core and offers to install what is missing.</span></li>
+          <li>iPhone and iPad: the apps are not in the App Store yet. <span>For now you build them from source with Xcode; the <a href="/docs/">docs</a> explain how.</span></li>
+        </ul>
       </div>
     </section>
 
     <section class="section" id="download">
       <div class="wrap">
         <h2>Download</h2>
-        <p class="sub">Builds are published on GitHub Releases. They are not signed yet, so your system will ask you to confirm the first launch. The <a href="/download/">download page</a> explains how.</p>
-        <div class="grid">
-          <div class="card">
-            <h3>macOS</h3>
-            <p>Apple Silicon (M1 or later), macOS 11 or later.</p>
-            <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-macos-aarch64.dmg">Download .dmg</a>
+        <div class="needs-release">
+          <p class="sub">Builds come from GitHub Releases. They are not signed yet, so your system asks you to confirm the first launch; the <a href="/download/">download page</a> shows how.</p>
+          <div class="grid">
+            <div class="card">
+              <h3>macOS</h3>
+              <p>Apple Silicon (M1 or later), macOS 11 or later.</p>
+              <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-macos-aarch64.dmg">Download .dmg <small class="version"></small></a>
+            </div>
+            <div class="card">
+              <h3>Windows</h3>
+              <p>Windows 10 or 11, 64-bit (x64).</p>
+              <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-windows-x64-setup.exe">Download installer (.exe) <small class="version"></small></a>
+            </div>
           </div>
-          <div class="card">
-            <h3>Windows</h3>
-            <p>Windows 10 or 11, 64-bit (x64).</p>
-            <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-windows-x64-setup.exe">Download installer (.exe)</a>
-          </div>
+          <p class="sub after-grid">Also available: <a href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-windows-x64.msi">Windows .msi</a> · <a href="https://github.com/catundercar/dudu-app/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> · <a href="https://github.com/catundercar/dudu-app/releases">all releases</a></p>
         </div>
-        <p class="sub after-grid">Also available: <a href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-windows-x64.msi">Windows .msi</a> · <a href="https://github.com/catundercar/dudu-app/releases/latest/download/SHA256SUMS.txt">SHA256SUMS.txt</a> · <a href="https://github.com/catundercar/dudu-app/releases">all releases</a></p>
+        <div class="no-release note">
+          <p><strong>The first release is on its way.</strong> Until it is out you can <a href="/docs/">build dudu from source</a>, or watch the <a href="https://github.com/catundercar/dudu-app">GitHub repository</a> (Watch → Custom → Releases) to hear when it ships.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="wrap">
+        <h2>Questions</h2>
+        <div class="faq">
+          <details>
+            <summary>Is dudu free?</summary>
+            <p>Yes. dudu is open source under the MIT license. The coding agents you connect have their own plans and pricing.</p>
+          </details>
+          <details>
+            <summary>Does my code leave my machine?</summary>
+            <p>Not through dudu. dudu has no server; your agents talk to their own providers under your accounts, as they would in a terminal. See the <a href="/privacy/">privacy policy</a>.</p>
+          </details>
+          <details>
+            <summary>Why does macOS or Windows warn me when I open it?</summary>
+            <p>The builds are not code-signed yet. The <a href="/download/">download page</a> shows how to open them and how to check the checksums first.</p>
+          </details>
+          <details>
+            <summary>Is there an Intel Mac or Linux build?</summary>
+            <p>Not yet. macOS builds are Apple Silicon only, and there is no Linux desktop build.</p>
+          </details>
+          <details>
+            <summary>Where do I report a bug?</summary>
+            <p>On <a href="https://github.com/catundercar/dudu-app/issues">GitHub Issues</a>. The <a href="/support/">support page</a> lists what to include.</p>
+          </details>
+        </div>
       </div>
     </section>
   </main>
@@ -111,10 +205,12 @@
     <div class="wrap">
       <span>dudu · MIT licensed</span>
       <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
         <a href="/download/">Download</a>
         <a href="/support/">Support</a>
         <a href="/privacy/">Privacy</a>
         <a href="https://github.com/catundercar/dudu-app">GitHub</a>
+        <a href="/zh/" hreflang="zh-CN" lang="zh-CN">中文</a>
       </nav>
     </div>
   </footer>
