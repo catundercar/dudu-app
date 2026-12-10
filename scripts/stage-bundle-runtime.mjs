@@ -153,15 +153,7 @@ function stageWindowsRuntime(root) {
   const pyDest = path.join(root, 'python');
   fs.mkdirSync(pyDest, { recursive: true });
 
-  if (process.platform === 'win32') {
-    execFileSync(
-      'powershell',
-      ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $env:DUDU_ZIP -DestinationPath $env:DUDU_DEST -Force'],
-      { stdio: 'inherit', env: { ...process.env, DUDU_ZIP: zipPath, DUDU_DEST: pyDest } },
-    );
-  } else {
-    execFileSync('unzip', ['-qo', zipPath, '-d', pyDest], { stdio: 'inherit' });
-  }
+  unzip(zipPath, pyDest);
 
   const pthFile = fs.readdirSync(pyDest).find((f) => /^python\d+\._pth$/i.test(f));
   if (pthFile) {
@@ -287,16 +279,35 @@ function copyTree(src, dest) {
   else fs.cpSync(src, dest, { recursive: true, verbatimSymlinks: true });
 }
 
+// Unpacks a .zip into dest. On Windows this uses the system's bsdtar
+// (%SystemRoot%\\System32\\tar.exe, Windows 10 1803 and later), which reads zip
+// files; a tar found earlier on PATH may be GNU tar (Git Bash), which cannot.
+// Windows PowerShell 5.1's Expand-Archive is only the fallback: on GitHub's
+// Windows runners it fails with "Cannot find an overload for ExtractToDirectory".
+function unzip(zipPath, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  if (process.platform !== 'win32') {
+    execFileSync('unzip', ['-qo', zipPath, '-d', dest], { stdio: 'inherit' });
+    return;
+  }
+  const systemTar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  if (fs.existsSync(systemTar)) {
+    execFileSync(systemTar, ['-xf', zipPath, '-C', dest], { stdio: 'inherit' });
+    return;
+  }
+  execFileSync(
+    'powershell',
+    ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $env:DUDU_ZIP -DestinationPath $env:DUDU_DEST -Force'],
+    { stdio: 'inherit', env: { ...process.env, DUDU_ZIP: zipPath, DUDU_DEST: dest } },
+  );
+}
+
 function extractArchive(archive, dest) {
   fs.mkdirSync(dest, { recursive: true });
   if (!archive.endsWith('.zip')) {
     execFileSync('tar', ['-xzf', archive, '-C', dest]);
-  } else if (process.platform === 'win32') {
-    execFileSync('powershell', ['-NoProfile', '-Command',
-      'Expand-Archive -LiteralPath $env:DUDU_ZIP -DestinationPath $env:DUDU_DEST -Force'],
-    { stdio: 'inherit', env: { ...process.env, DUDU_ZIP: archive, DUDU_DEST: dest } });
   } else {
-    execFileSync('unzip', ['-qo', archive, '-d', dest]);
+    unzip(archive, dest);
   }
 }
 
