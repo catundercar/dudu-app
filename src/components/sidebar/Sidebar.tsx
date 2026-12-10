@@ -1114,6 +1114,7 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
     terminals,
     machines,
     setupStatus,
+    projectsLoaded,
     error,
     lang,
     setLang,
@@ -2594,7 +2595,9 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
           }}
         >
           <span>PM</span>
-          <span className="tabular-nums">{activeRows.length}</span>
+          {(projectsLoaded || activeRows.length > 0) && (
+            <span className="tabular-nums">{activeRows.length}</span>
+          )}
           {error && (
             <span
               title={error}
@@ -2606,8 +2609,24 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
         </div>
 
         <div style={{ padding: '2px 10px 0', display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {activeRows.length === 0 && archivedRows.length === 0 && (
+          {activeRows.length === 0 && archivedRows.length === 0 && !projectsLoaded && (
             <div
+              role="status"
+              data-testid="sidebar-projects-loading"
+              className="sidebar-project-skeleton"
+            >
+              {[64, 82, 52].map((widthPct) => (
+                <div key={widthPct} className="sidebar-project-skeleton-row" aria-hidden="true">
+                  <i />
+                  <i style={{ width: `${widthPct}%` }} />
+                </div>
+              ))}
+              <span className="sr-only">{t(lang, 'loadingProjects')}</span>
+            </div>
+          )}
+          {activeRows.length === 0 && archivedRows.length === 0 && projectsLoaded && (
+            <div
+              data-testid="sidebar-projects-empty"
               style={{
                 padding: '8px 10px',
                 fontSize: 12,

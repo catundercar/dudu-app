@@ -148,6 +148,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
     projectChats,
     loading,
     remoteLoaded,
+    projectsLoaded,
     mergedState,
     terminals,
     machines,
@@ -890,7 +891,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
         ? projectDisplayName(quickTargetRow.pm) || quickTargetRow.label
         : quickTargetRow.label
       : t(lang, 'noWorkspace');
-  const loadingProjects = !activeRows.length && (loading || !remoteLoaded);
+  const loadingProjects = !activeRows.length && (loading || !remoteLoaded || !projectsLoaded);
 
   const quickDispatchModal = quickDispatchOpen ? (
     <div

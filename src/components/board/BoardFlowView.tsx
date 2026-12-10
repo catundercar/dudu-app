@@ -227,6 +227,8 @@ export interface BoardFlowViewProps {
   boardScopePm: string;
   homeDir?: string;
   hasAnyFilter: boolean;
+  /** False until the first fetch for this host finishes; an empty list is not yet real. */
+  projectsLoaded?: boolean;
   forceOpenEnded: boolean;
   forceShowDropped: boolean;
   openEndedPms: string[];
@@ -256,6 +258,7 @@ export function BoardFlowView({
   boardScopePm,
   homeDir,
   hasAnyFilter,
+  projectsLoaded = true,
   forceOpenEnded,
   forceShowDropped,
   openEndedPms,
@@ -500,6 +503,11 @@ export function BoardFlowView({
               >
                 <span>{t(lang, 'boardFilterClear')}</span>
               </button>
+            </div>
+          ) : !projectsLoaded ? (
+            <div className={styles.emptyStateCard} role="status" data-testid="board-projects-loading">
+              <span className="conversation-loading-lines" aria-hidden="true"><i /><i /></span>
+              <div className={styles.emptyStateHint}>{t(lang, 'loadingProjects')}</div>
             </div>
           ) : (
             <div className={styles.emptyStateCard}>

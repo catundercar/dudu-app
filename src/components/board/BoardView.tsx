@@ -91,6 +91,7 @@ export function BoardView() {
     runSetup,
     refreshAll,
     refreshRemote,
+    projectsLoaded,
   } = useApp();
 
   const zh = lang === 'zh';
@@ -862,6 +863,7 @@ export function BoardView() {
                     boardScopePm={boardScopePm}
                     homeDir={bootstrap?.homeDir}
                     hasAnyFilter={filtered.hasAnyFilter}
+                    projectsLoaded={projectsLoaded}
                     forceOpenEnded={filtered.forceOpenEnded}
                     forceShowDropped={filtered.forceShowDropped}
                     openEndedPms={openEndedPms}
@@ -888,6 +890,7 @@ export function BoardView() {
                     boardScopePm={boardScopePm}
                     showMachineBadges={showMachineBadgesOnCards}
                     hasAnyFilter={filtered.hasAnyFilter}
+                    projectsLoaded={projectsLoaded}
                     nowMs={nowMs}
                     collapsedColumns={collapsedColumns}
                     showDroppedInDone={showDroppedInDone}

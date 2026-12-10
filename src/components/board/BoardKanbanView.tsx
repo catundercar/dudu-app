@@ -106,6 +106,8 @@ export interface BoardKanbanViewProps {
   boardScopePm: string;
   showMachineBadges: boolean;
   hasAnyFilter: boolean;
+  /** False until the first fetch for this host finishes; an empty list is not yet real. */
+  projectsLoaded?: boolean;
   nowMs: number;
   collapsedColumns: KanbanColumnId[];
   showDroppedInDone: boolean;
@@ -132,6 +134,7 @@ export function BoardKanbanView({
   boardScopePm,
   showMachineBadges,
   hasAnyFilter,
+  projectsLoaded = true,
   nowMs,
   collapsedColumns,
   showDroppedInDone,
@@ -429,6 +432,11 @@ export function BoardKanbanView({
           >
             <span>{t(lang, 'boardFilterClear')}</span>
           </button>
+        </div>
+      ) : showEmptyBoard && !projectsLoaded ? (
+        <div className={styles.emptyStateCard} role="status" data-testid="board-projects-loading">
+          <span className="conversation-loading-lines" aria-hidden="true"><i /><i /></span>
+          <div className={styles.emptyStateHint}>{t(lang, 'loadingProjects')}</div>
         </div>
       ) : showEmptyBoard ? (
         <div className={styles.emptyStateCard}>
