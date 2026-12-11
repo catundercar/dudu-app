@@ -121,7 +121,7 @@ HOME = f"""  <main class="home">
     <section class="wrap prose" id="phone">
       <h2>iPhone 和 iPad</h2>
       <p>手机和平板直接连你的电脑，走局域网，或者 Tailscale 这类私有网络，中间没有 dudu 的服务器。配对用一个一次性的 8 位码。手机上主要是回答问题、看 diff，代理一直在电脑上跑。</p>
-      <p>iPhone 和 iPad 应用的 TestFlight 正在审核中，在那之前需要用 Xcode 自己编译，步骤见<a href="/docs/zh/build-from-source">文档</a>。<span class="needs-apk">Android 可以在<a href="/zh/download/">下载页</a>下载 APK。</span></p>
+      <p>iPhone 和 iPad 应用已在 TestFlight 公开测试：先安装 <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a>，再在 iPhone 或 iPad 上打开<a href="https://testflight.apple.com/join/nNBZmnhb">测试链接</a>。<span class="needs-apk">Android 可以在<a href="/zh/download/">下载页</a>下载 APK。</span></p>
     </section>
 
     <div class="wrap pair">
@@ -245,7 +245,8 @@ Select-String dudu-windows-x64-setup.exe .\\SHA256SUMS.txt</code></pre>
       </section>
 
       <h2>iPhone 和 iPad</h2>
-      <p>手机和平板客户端连接的是你 Mac 上运行的 dudu。在 Mac 应用侧栏底部点 <strong>Daemon</strong>（或 <strong>iOS</strong>）开始配对，手机或平板输入一次性的 8 位配对码即可加入。iPhone 和 iPad 应用的 TestFlight 正在审核中，在那之前需要用 Xcode 从源码编译，步骤见<a href="/docs/zh/">文档</a>。</p>
+      <p>手机和平板客户端连接的是你 Mac 上运行的 dudu。在 Mac 应用侧栏底部点 <strong>Daemon</strong>（或 <strong>iOS</strong>）开始配对，手机或平板输入一次性的 8 位配对码即可加入。iPhone 和 iPad 应用已在 TestFlight 公开测试：先安装苹果的 <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a> 应用，再在 iPhone 或 iPad 上打开测试链接。</p>
+      <p><a class="button primary" href="https://testflight.apple.com/join/nNBZmnhb">加入 TestFlight 测试</a></p>
 
       <h2>从源码编译</h2>
       <p>全部代码都在 <a href="{GH}">GitHub 仓库</a>，编译步骤见仓库的 README 和<a href="/docs/zh/">文档</a>。</p>

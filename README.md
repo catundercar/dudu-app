@@ -32,6 +32,7 @@ Installers are attached to each [GitHub Release](https://github.com/catundercar/
 
 - **macOS builds are signed with a Developer ID and notarized by Apple**, so dudu opens like any other downloaded app. Only Apple Silicon (M-series) Macs are supported for now; there is no Intel build.
 - **Windows builds are not code-signed yet**, so Microsoft Defender SmartScreen shows a warning on first run: choose **More info → Run anyway**.
+- **iPhone and iPad** are in public beta on TestFlight: install [TestFlight](https://apps.apple.com/app/testflight/id899247664), then open https://testflight.apple.com/join/nNBZmnhb on the device.
 
 Maintainers: pushing a `v<version>` tag runs `.github/workflows/release.yml`. The tag must match the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`; the workflow creates a **draft** release, which is published by hand.
 
