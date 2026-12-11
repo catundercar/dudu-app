@@ -102,8 +102,9 @@ jobs:
         id: ipa
         shell: bash
         run: |
-          shopt -s nullglob globstar
-          ipas=(src-tauri/gen/apple/build/**/*.ipa)
+          # macOS ships bash 3.2: no globstar, no mapfile.
+          ipas=()
+          while IFS= read -r f; do ipas+=("$f"); done < <(find src-tauri/gen/apple/build -name '*.ipa')
           [ ${#ipas[@]} -eq 1 ] || { echo "Expected one IPA, found: ${ipas[*]}" >&2; exit 1; }
           echo "path=${ipas[0]}" >> "$GITHUB_OUTPUT"
           ls -l "${ipas[0]}"
