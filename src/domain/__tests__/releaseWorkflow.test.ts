@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import pkg from '../../../package.json';
 
 type Step = { name?: string; run?: string; uses?: string; with?: Record<string, string> };
-type Job = { needs?: string | string[]; permissions?: Record<string, string>; steps: Step[] };
+type Job = { if?: string; needs?: string | string[]; permissions?: Record<string, string>; env?: Record<string, string>; steps: Step[] };
 const workflow = parse(fs.readFileSync(path.resolve('.github/workflows/release.yml'), 'utf8')) as {
   on: { push: { tags: string[] } } & Record<string, unknown>;
   permissions: Record<string, string>;
@@ -29,9 +29,12 @@ const ATTACHED = [
   'dudu-daemon-windows-x64.exe', 'dudu-android-arm64.apk', 'THIRD-PARTY-NOTICES.txt',
 ];
 
-it('runs only for v* tags, after version, test and privacy checks', () => {
-  expect(Object.keys(workflow.on)).toEqual(['push']);
+it('releases only for v* tags, after version, test and privacy checks', () => {
+  expect(Object.keys(workflow.on)).toEqual(['push', 'workflow_dispatch']);
   expect(workflow.on.push.tags).toEqual(['v*']);
+  // A manual run builds the macOS files only and never reaches the release job.
+  for (const job of ['build-windows', 'build-android', 'draft-release']) expect(jobs[job].if, job).toBe("github.event_name == 'push'");
+  expect(jobs['build-macos'].if).toBeUndefined();
   expect(workflow.permissions).toEqual({ contents: 'read' });
   expect(runs(jobs.verify)).toContain('npm run check:privacy');
   expect(runs(jobs.verify)).toMatch(/npm run typecheck && npm test/);
@@ -91,4 +94,37 @@ it('fails the version check unless the tag matches package.json, Cargo.toml and 
     expect(wrong.stderr).toContain(`${file} has version ${pkg.version}, tag wants 99.0.0`);
   }
   expect(check(`v${pkg.version}`, 'branch').status).not.toBe(0);
+});
+
+it('signs and notarizes the macOS app, dmg and daemon, and checks Gatekeeper accepts them', () => {
+  const mac = jobs['build-macos'];
+  const names = mac.steps.map(s => s.name);
+  const at = (name: string) => {
+    const i = names.indexOf(name);
+    expect(i, name).toBeGreaterThan(-1);
+    return i;
+  };
+  expect(mac.env).toMatchObject({
+    APPLE_SIGNING_IDENTITY: '${{ vars.APPLE_SIGNING_IDENTITY }}',
+    APPLE_API_KEY: '${{ secrets.APPLE_API_KEY_ID }}',
+    APPLE_API_ISSUER: '${{ secrets.APPLE_API_ISSUER }}',
+  });
+  const importCert = step(mac, 'Import the Developer ID certificate') as Step & { env?: Record<string, string> };
+  expect(importCert.env).toMatchObject({ CERT: '${{ secrets.APPLE_CERTIFICATE }}', CERT_PASSWORD: '${{ secrets.APPLE_CERTIFICATE_PASSWORD }}' });
+  expect(importCert.run).toContain('exit 1');
+
+  expect(at('Import the Developer ID certificate')).toBeLessThan(at('Sign the bundled runtime'));
+  expect(at('Stage macOS bundled Python, pmlib & hc runtime')).toBeLessThan(at('Sign the bundled runtime'));
+  expect(at('Sign the bundled runtime')).toBeLessThan(at('Build macOS app & dmg bundles'));
+  expect(step(mac, 'Sign the bundled runtime').run).toContain("! -path '*/herdr-core/*'");
+  expect(at('Build dudu-daemon')).toBeLessThan(at('Sign and notarize the dmg and dudu-daemon'));
+  expect(at('Sign and notarize the dmg and dudu-daemon')).toBeLessThan(at('Collect release files'));
+  expect(at('Collect release files')).toBeLessThan(at('Check Gatekeeper accepts the app'));
+  expect(at('Check Gatekeeper accepts the app')).toBeLessThan(at('Upload macOS release files'));
+  const cleanup = mac.steps[mac.steps.length - 1] as Step & { if?: string };
+  expect(cleanup.name).toBe('Remove the signing keychain and API key');
+  expect(cleanup.if).toBe('always()');
+  const notarize = step(mac, 'Sign and notarize the dmg and dudu-daemon').run!;
+  expect(notarize).toContain('xcrun stapler staple');
+  expect(notarize).toContain('!= Accepted');
 });
