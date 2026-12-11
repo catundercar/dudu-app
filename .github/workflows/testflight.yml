@@ -2,7 +2,8 @@ name: TestFlight
 
 # Builds the iPhone and iPad app on a GitHub macOS runner, signs it with Xcode
 # automatic signing through an App Store Connect API key, and uploads it to
-# TestFlight. Runs on version tags and by hand.
+# TestFlight, then hands it to the public group (scripts/testflight-public.mjs).
+# Runs on version tags and by hand.
 #
 # Repository secrets:
 #   APPLE_API_KEY_P8      the AuthKey_<id>.p8 file, base64-encoded
@@ -22,6 +23,10 @@ on:
         description: Upload the build to TestFlight
         type: boolean
         default: true
+      public:
+        description: Then add it to the public group and submit it for beta review (off = dry run)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -33,7 +38,7 @@ concurrency:
 jobs:
   testflight:
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       APPLE_DEVELOPMENT_TEAM: ${{ vars.APPLE_DEVELOPMENT_TEAM }}
       APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
@@ -95,6 +100,8 @@ jobs:
           # CFBundleVersion must be at most three integers and grow with each
           # upload; --build-number would append a fourth to the version.
           build=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          echo "APP_VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_ENV"
           config=$(printf '{"bundle":{"iOS":{"bundleVersion":"%s","developmentTeam":"%s"}}}' "$build" "$APPLE_DEVELOPMENT_TEAM")
           npm run tauri -- ios build --ci --target aarch64 --export-method app-store-connect --config "$config"
 
@@ -116,6 +123,26 @@ jobs:
         run: |
           xcrun altool --upload-app --type ios --file "${{ steps.ipa.outputs.path }}" \
             --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
+
+      - name: Hand the build to the public TestFlight group
+        # Testers with the public link only get builds in the external "Public" group, and each
+        # build there needs beta app review. Without an upload this is a read-only dry run.
+        env:
+          BUNDLE_ID: io.github.catundercar.dudu
+          PUBLIC_GROUP: Public
+        run: |
+          if [ "${{ github.ref_type }}" = tag ]; then
+            notes="https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}"
+          else
+            notes="https://github.com/${{ github.repository }}/commit/${{ github.sha }}"
+          fi
+          export WHATS_NEW="dudu $APP_VERSION (build $BUILD_NUMBER). Pair the app with dudu on your Mac or Windows PC (https://getdudu.app), answer the questions agents ask and read their diffs. What changed: $notes . Feedback: https://github.com/${{ github.repository }}/issues"
+          if [ "${{ github.event_name }}" = push ] || { [ "${{ inputs.upload }}" = true ] && [ "${{ inputs.public }}" = true ]; }; then
+            node scripts/testflight-public.mjs
+          else
+            unset BUILD_NUMBER
+            node scripts/testflight-public.mjs --dry-run
+          fi
 
       - name: Remove the App Store Connect key
         if: always()
