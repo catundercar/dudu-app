@@ -141,7 +141,7 @@ HOME = f"""  <main class="home">
         <li>先装好你要用的代理并登录。dudu 用你自己的账号运行它们，和在终端里用没有区别。</li>
         <li>dudu 没有账号，也没有服务器。项目、对话和 diff 都留在你的电脑上，dudu 不收集任何数据，详见<a href="/zh/privacy/">隐私政策</a>。</li>
         <li>桌面端自带运行所需的东西（herdr-core 运行时和 Python），环境检测会检查 Python、Git 和 herdr-core。</li>
-        <li>安装包还没有代码签名，第一次打开时 macOS 和 Windows 会提示风险。<a href="/zh/download/">下载页</a>写了怎么打开，以及打开前怎么校验文件。</li>
+        <li>Mac 版已经过苹果签名和公证。Windows 安装包还没有代码签名，第一次打开时 Windows 会提示风险。<a href="/zh/download/">下载页</a>写了怎么打开，以及打开前怎么校验文件。</li>
         <li>暂时没有 Intel Mac 版和 Linux 桌面版。</li>
         <li>问题和建议请提到 <a href="{GH}/issues">GitHub Issues</a>。</li>
       </ul>
@@ -203,7 +203,7 @@ DOWNLOAD = f"""  <main class="page">
       <p>历史版本和更新说明：<a href="{GH}/releases">GitHub Releases</a>。</p>
 
       <div class="note">
-        <p><strong>安装包还没有签名。</strong>dudu 目前没有 Apple Developer ID 签名，也没有 Windows 代码签名证书，所以第一次打开时 macOS 和 Windows 会警告。请只从本页或 GitHub Releases 下载，并在打开前校验文件。</p>
+        <p><strong>Mac 版已签名并经过公证，Windows 版还没有签名。</strong>macOS 版 dudu 用 Apple Developer ID 签名，并经过苹果公证。Windows 还没有代码签名证书，所以第一次运行安装程序时 Windows 会警告。请只从本页或 GitHub Releases 下载，并在打开前校验文件。</p>
       </div>
 
       <h2>校验下载的文件</h2>
@@ -221,12 +221,8 @@ Select-String dudu-windows-x64-setup.exe .\\SHA256SUMS.txt</code></pre>
       <h2>在 macOS 上安装（Apple 芯片）</h2>
       <ol>
         <li>打开 <code>dudu-macos-aarch64.dmg</code>，把 <strong>dudu</strong> 拖进“<strong>应用程序</strong>”。</li>
-        <li>在访达里打开“<strong>应用程序</strong>”，按住 Control 点按（或右键点按）<strong>dudu</strong>，选择“<strong>打开</strong>”，在弹出的对话框里再点一次“<strong>打开</strong>”。只需要做一次。</li>
-        <li>在 macOS 15（Sequoia）及以后，对话框可能只有“<strong>完成</strong>”和“<strong>移到废纸篓</strong>”。点“<strong>完成</strong>”，打开“<strong>系统设置 → 隐私与安全性</strong>”，滚动到关于 dudu 的提示，点“<strong>仍要打开</strong>”并确认。</li>
+        <li>从“<strong>应用程序</strong>”里打开 <strong>dudu</strong>。第一次打开时，macOS 会问是否打开从互联网下载的应用，点“<strong>打开</strong>”。</li>
       </ol>
-      <p>如果 macOS 仍然拒绝，或者提示应用“已损坏，无法打开”，清除 macOS 给下载文件加的隔离标记，再打开 dudu：</p>
-<pre><code>xattr -dr com.apple.quarantine /Applications/dudu.app</code></pre>
-      <p>这只清除 dudu 的下载标记，不会改动任何系统级安全设置。</p>
       <p>macOS 版 dudu 只支持 Apple 芯片，暂时没有 Intel 版。</p>
 
       <h2>在 Windows 上安装</h2>
@@ -269,7 +265,7 @@ SUPPORT = f"""  <main class="page">
         </div>
         <div class="card">
           <h3>第一次安装？</h3>
-          <p>安装包还没有签名。下载页写了在 macOS 和 Windows 上怎么打开。</p>
+          <p>下载页写了在 macOS 和 Windows 上怎么校验文件和安装。</p>
           <a class="button" href="/zh/download/">安装说明</a>
         </div>
       </div>
@@ -287,7 +283,7 @@ SUPPORT = f"""  <main class="page">
 
       <h2>常见问题</h2>
       <h3>macOS 提示 dudu“无法打开”或“已损坏”</h3>
-      <p>安装包还没有 Apple Developer ID 签名。按<a href="/zh/download/">下载页的 macOS 步骤</a>操作：按住 Control 点按 → 打开，或在“隐私与安全性”里点“<strong>仍要打开</strong>”，或用 <code>xattr</code> 清除隔离标记。</p>
+      <p>Mac 版用 Apple Developer ID 签名并经过公证，确认一次后就能打开。如果 macOS 仍然拒绝，文件可能不完整或不是我们发布的：请从<a href="/zh/download/">下载页</a>重新下载，并校验文件。</p>
       <h3>Windows 提示“Windows 已保护你的电脑”</h3>
       <p>点“<strong>更多信息</strong>”，再点“<strong>仍要运行</strong>”。详见<a href="/zh/download/">下载页</a>。</p>
       <h3>dudu 会把我的代码或对话发到别处吗？</h3>

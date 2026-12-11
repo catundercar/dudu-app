@@ -30,7 +30,7 @@ Installers are attached to each [GitHub Release](https://github.com/catundercar/
 | macOS (Apple Silicon only) | `dudu-macos-aarch64.dmg`, `dudu-daemon-macos-aarch64.tar.gz` |
 | Windows x64 | `dudu-windows-x64-setup.exe` (NSIS), `dudu-windows-x64.msi`, `dudu-daemon-windows-x64.exe` |
 
-- **macOS builds are not signed or notarized yet.** Gatekeeper blocks the first launch: right-click `dudu.app` in Finder and choose **Open**, or run `xattr -dr com.apple.quarantine /Applications/dudu.app` once after copying the app. Only Apple Silicon (M-series) Macs are supported for now; there is no Intel build.
+- **macOS builds are signed with a Developer ID and notarized by Apple**, so dudu opens like any other downloaded app. Only Apple Silicon (M-series) Macs are supported for now; there is no Intel build.
 - **Windows builds are not code-signed yet**, so Microsoft Defender SmartScreen shows a warning on first run: choose **More info → Run anyway**.
 
 Maintainers: pushing a `v<version>` tag runs `.github/workflows/release.yml`. The tag must match the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`; the workflow creates a **draft** release, which is published by hand.
