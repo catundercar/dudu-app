@@ -876,7 +876,7 @@ mod tests {
         let ready: Value = serde_json::from_str(&ready_raw).unwrap();
         assert_eq!(ready["type"], "ready");
         assert_eq!(ready["hostName"], "test-mac");
-        assert_eq!(ready["version"], "0.1.0");
+        assert_eq!(ready["version"], env!("CARGO_PKG_VERSION"));
 
         // Publish HcEvent & LedgerChanged onto EventBus and verify WS delivery!
         core.event_bus
