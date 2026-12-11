@@ -11,7 +11,7 @@ use crate::event_bus::{spawn_bg, GatewayEvent};
 pub use crate::gateway::activity::DesktopFocusTracker;
 use crate::gateway::config::GatewayStore;
 use crate::gateway::pairing::{now_epoch_ms, sha256_hex, url_encode};
-use crate::hc_client::{hc_terminals_core, pm_remote_states_core};
+use crate::hc_client::{hc_terminals_core, pm_remote_states_recent_core};
 use crate::host_core::HostCore;
 use crate::pmlib_bridge::pm_state_core;
 use crate::types::HcTerminal;
@@ -1248,6 +1248,12 @@ impl PushEngine {
             .focus
             .should_suppress(config.quiet_when_focused_secs, now_ms)
         {
+            // A reply that arrived while the user was at the desktop has been
+            // seen there; pushing it to the phone once they walk away is noise.
+            // A blocked task still waits for an answer, so it stays pending.
+            if notif.kind == "pm_reply" {
+                self.mark_baseline_seen(std::slice::from_ref(notif));
+            }
             return Ok(PushDispatchOutcome::SuppressedByFocus);
         }
 
@@ -1318,6 +1324,10 @@ impl PushEngine {
 /// How often the monitor samples PM state on remote machines. Remote ledgers
 /// raise no local events, so they are polled.
 const REMOTE_PUSH_POLL_SECS: u64 = 30;
+/// A remote-state cache younger than this is reused instead of running `hc`
+/// remote exec again. While the app is open it refreshes the cache every 15s
+/// (a slow peer can take up to 25s), so the poller adds no SSH load then.
+const REMOTE_PUSH_CACHE_MAX_AGE_MS: u64 = 45_000;
 
 pub fn build_remote_deep_link(project_slug: &str, machine: &str, thread_id: Option<&str>) -> String {
     let mut link = format!(
@@ -1432,7 +1442,7 @@ fn spawn_remote_push_poller(
             if !cfg.enabled || !(cfg.notify_blocked || cfg.notify_pm_reply) {
                 continue;
             }
-            let Ok(states) = pm_remote_states_core(&core).await else {
+            let Ok(states) = pm_remote_states_recent_core(&core, REMOTE_PUSH_CACHE_MAX_AGE_MS).await else {
                 continue;
             };
             let plan = tracker.plan(&states, &cfg);
@@ -2231,5 +2241,77 @@ mod tests {
         assert_eq!(got.len(), 1, "{got:?}");
         assert_eq!(got[0]["body"], "new reply");
         assert_eq!(got[0]["project"], "devbox/pm-alpha");
+    }
+
+    #[tokio::test]
+    async fn test_reply_suppressed_by_focus_is_seen_but_blocked_task_stays_pending() {
+        let received = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let received_clone = received.clone();
+        let app = Router::new().route(
+            "/hook",
+            post(move |Json(payload): Json<Value>| {
+                let store = received_clone.clone();
+                async move {
+                    store.lock().unwrap().push(payload);
+                    Json(json!({ "ok": true }))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let focus = Arc::new(DesktopFocusTracker::new());
+        let engine = PushEngine::new(GatewayStore::new(tmp.path().join("gw")), focus.clone());
+        let cfg = PushConfig {
+            enabled: true,
+            notify_pm_reply: true,
+            quiet_when_focused_secs: 30,
+            channel: "webhook".to_string(),
+            webhook_url: Some(format!("http://{}/hook", addr)),
+            ..PushConfig::default()
+        };
+        let state = remote_pm_state(&[("2026-12-01T08:05:00Z", "seen at the desk")], true);
+        let cands = extract_remote_push_candidates("devbox", &state, &cfg, true);
+        let reply = cands.iter().find(|c| c.kind == "pm_reply").unwrap();
+        let task = cands.iter().find(|c| c.kind == "task_blocked").unwrap();
+
+        // The user is at the desktop when both arrive.
+        let t0 = 1_700_000_000_000u64;
+        focus.set_focused(true, t0);
+        for c in [reply, task] {
+            assert_eq!(
+                engine.dispatch_candidate_at(&cfg, c, t0 + 1_000).await.unwrap(),
+                PushDispatchOutcome::SuppressedByFocus
+            );
+        }
+
+        // They walk away; the next poll after the quiet period re-offers both.
+        focus.set_focused(false, t0 + 2_000);
+        let later = t0 + 2_000 + 31_000;
+        assert_eq!(
+            engine.dispatch_candidate_at(&cfg, reply, later).await.unwrap(),
+            PushDispatchOutcome::Deduplicated
+        );
+        assert_eq!(
+            engine.dispatch_candidate_at(&cfg, task, later).await.unwrap(),
+            PushDispatchOutcome::Sent
+        );
+        let got = received.lock().unwrap().clone();
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0]["event"], "task_blocked");
+
+        // The seen reply survives a restart of the engine.
+        let reopened = PushEngine::new(
+            GatewayStore::new(tmp.path().join("gw")),
+            Arc::new(DesktopFocusTracker::new()),
+        );
+        assert_eq!(
+            reopened.dispatch_candidate_at(&cfg, reply, later).await.unwrap(),
+            PushDispatchOutcome::Deduplicated
+        );
     }
 }

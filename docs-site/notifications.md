@@ -46,6 +46,8 @@ dudu does not push to your phone while you are working at the host. A notificati
 
 When the Mac's screen is locked, notifications are always sent. The quiet period is 60 seconds by default; `0` turns this suppression off. On Windows only the dudu window's focus is checked.
 
+A PM reply held back this way counts as seen and is not pushed later. A blocked task is still pushed once you have been away for the quiet period.
+
 ## Set it up with `dudu-daemon`
 
 ```sh
