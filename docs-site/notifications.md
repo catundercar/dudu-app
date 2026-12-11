@@ -2,7 +2,7 @@
 
 dudu can tell you when something is waiting for you:
 
-- **On the Mac**: a macOS notification when a new question arrives while the dudu window is not focused (see [The desktop app](./desktop#tray-and-notifications)). Not available on Windows yet.
+- **On the Mac**: a macOS notification when a new question or a new PM reply arrives while the dudu window is not focused (see [The desktop app](./desktop#tray-and-notifications)). Not available on Windows yet.
 - **On your phone**: a push through **Bark**, **ntfy** or a **webhook**, sent by the desktop app or by `dudu-daemon`. dudu runs no push server of its own; the host sends the notification text to the service and address you enter.
 
 Push is off until you turn it on.
@@ -34,6 +34,8 @@ Open the gateway settings (**Daemon** in the sidebar, or the **iOS** pill) and c
 | **Thread Blocked / Decision Needed** | On | `--blocked` |
 | **PM Question Card / Option Prompt** | On | `--dialog` |
 | **General PM Replies** (every coordinator reply; noisy) | Off | `--reply` |
+
+**Thread Blocked** and **General PM Replies** also cover PMs on [remote machines](./remote-machines): the host checks their state about every 30 seconds. A remote notification's title starts with the machine name, its `project` is `<machine>/<project>`, and its link is `dudu://p/<project>?machine=<machine>&thread=<id>`. What a machine already has when the host first reads it is treated as seen, not pushed.
 
 ### Quiet while you are at the computer
 

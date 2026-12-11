@@ -269,6 +269,33 @@ export function extractLatestPmReplyCursorForProject(
 }
 
 /**
+ * Text of the newest PM reply event for `pmKey`, used as a notification preview.
+ * Returns '' when the reply is only known from `turn2.last_turn` (no event text yet).
+ */
+export function latestPmReplyText(
+  events: readonly LedgerEvent[] | null | undefined,
+  pmKey: string,
+  clockOffsetMs: number = 0,
+): string {
+  if (!Array.isArray(events) || !pmKey) return '';
+  let bestAt = -1;
+  let bestText = '';
+  for (const ev of events) {
+    if (!ev || !isPmReplyEvent(ev)) continue;
+    if (String(ev.pm ?? '').trim() !== pmKey) continue;
+    const text = String(ev.text ?? '').trim();
+    if (!text) continue;
+    const atMs = Math.max(0, Math.floor(eventTimeUtcMs(ev, clockOffsetMs)));
+    // Ties keep the later entry: the ledger lists events in append order.
+    if (atMs >= bestAt) {
+      bestAt = atMs;
+      bestText = text;
+    }
+  }
+  return bestText;
+}
+
+/**
  * Returns true strictly when `latest` indicates a PM reply newer than `read`.
  * Returns false if `latest` is empty or if `read` is undefined (unbaselined cold start).
  */
