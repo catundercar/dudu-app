@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Download dudu for Mac and Windows</title>
-  <meta name="description" content="Download dudu for macOS (Apple Silicon) and Windows, and how to open the unsigned builds.">
+  <meta name="description" content="Download dudu for macOS (Apple Silicon) and Windows, and how to check and install it.">
   <meta name="theme-color" content="#0a0a0c">
   <link rel="canonical" href="https://getdudu.app/download/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="dudu">
   <meta property="og:title" content="Download dudu for Mac and Windows">
-  <meta property="og:description" content="Download dudu for macOS (Apple Silicon) and Windows, and how to open the unsigned builds.">
+  <meta property="og:description" content="Download dudu for macOS (Apple Silicon) and Windows, and how to check and install it.">
   <meta property="og:url" content="https://getdudu.app/download/">
   <meta property="og:image" content="https://getdudu.app/assets/og.jpg">
   <meta name="twitter:card" content="summary_large_image">
@@ -70,7 +70,7 @@
       <p>Older versions and release notes: <a href="https://github.com/catundercar/dudu-app/releases">GitHub Releases</a>.</p>
 
       <div class="note">
-        <p><strong>These builds are not signed yet.</strong> dudu is not yet signed with an Apple Developer ID or a Windows code-signing certificate, so macOS and Windows warn you the first time you open it. Download only from the links on this page or from the GitHub Releases page, and check the checksum before you open the file.</p>
+        <p><strong>The Mac app is signed and notarized; the Windows builds are not signed yet.</strong> dudu for macOS is signed with an Apple Developer ID and notarized by Apple. There is no Windows code-signing certificate yet, so Windows warns you the first time you run the installer. Download only from the links on this page or from the GitHub Releases page, and check the checksum before you open the file.</p>
       </div>
 
       <h2>Check the download</h2>
@@ -88,12 +88,8 @@ Select-String dudu-windows-x64-setup.exe .\SHA256SUMS.txt</code></pre>
       <h2>Install on macOS (Apple Silicon)</h2>
       <ol>
         <li>Open <code>dudu-macos-aarch64.dmg</code> and drag <strong>dudu</strong> into <strong>Applications</strong>.</li>
-        <li>In Finder, open <strong>Applications</strong>, Control-click (or right-click) <strong>dudu</strong> and choose <strong>Open</strong>. Click <strong>Open</strong> again in the dialog. You only need to do this once.</li>
-        <li>On macOS 15 (Sequoia) and later the dialog may offer only <strong>Done</strong> or <strong>Move to Trash</strong>. Click <strong>Done</strong>, open <strong>System Settings → Privacy &amp; Security</strong>, scroll to the message about dudu and click <strong>Open Anyway</strong>, then confirm.</li>
+        <li>Open <strong>dudu</strong> from <strong>Applications</strong>. The first time, macOS asks whether to open an app downloaded from the internet: click <strong>Open</strong>.</li>
       </ol>
-      <p>If macOS still refuses, or says the app “is damaged and can’t be opened”, remove the quarantine flag that macOS adds to downloads, then open dudu again:</p>
-<pre><code>xattr -dr com.apple.quarantine /Applications/dudu.app</code></pre>
-      <p>This only clears the download flag on dudu. It does not change any system-wide security setting.</p>
       <p>dudu for macOS runs on Apple Silicon only. There is no Intel build yet.</p>
 
       <h2>Install on Windows</h2>
