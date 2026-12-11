@@ -15,7 +15,9 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tower_http::compression::CompressionLayer;
 
+use crate::event_bus::{spawn_bg, GatewayEvent};
 use crate::gateway::config::GatewayConfig;
+use crate::gateway::snapshot_cache::SnapshotCache;
 use crate::gateway::pairing::{
     authenticate_request, extract_bearer_token, extract_origin_header, extract_single_host_header,
     is_allowed_origin, is_valid_http_origin, CallerIdentity, OriginHeader, PairRequest,
@@ -35,7 +37,7 @@ use crate::pmlib_bridge::{
     app_bootstrap_core, pm_approval_decide_core, pm_approval_get_core, pm_exec_cli_stages,
     pm_exec_core, pm_helper_session_core, pm_project_query_core, pm_quick_query_core,
     pm_setup_run_core, pm_setup_status_core, pm_state_core, pm_tokens_with_status_core,
-    ApprovalChannel, ApprovalDecideRequest, ApprovalGetRequest, HelperSessionQuery,
+    resolve_tokens_target, TokenQueryResult, ApprovalChannel, ApprovalDecideRequest, ApprovalGetRequest, HelperSessionQuery,
 };
 use crate::question_answer::{hc_answer_question_core, HcAnswerQuestionRequest};
 use crate::shell_env::{detect_home_dir, expand_tilde};
@@ -47,6 +49,7 @@ pub struct GatewayHttpState {
     pub pairing: Arc<PairingManager>,
     pub config: RwLock<GatewayConfig>,
     pub web_dist_override: RwLock<Option<PathBuf>>,
+    pub(crate) snapshots: GatewaySnapshots,
 }
 
 impl GatewayHttpState {
@@ -55,12 +58,7 @@ impl GatewayHttpState {
         pairing: Arc<PairingManager>,
         config: GatewayConfig,
     ) -> Arc<Self> {
-        Arc::new(Self {
-            core,
-            pairing,
-            config: RwLock::new(config),
-            web_dist_override: RwLock::new(None),
-        })
+        Self::new_with_web_dist(core, pairing, config, None)
     }
 
     pub fn new_with_web_dist(
@@ -69,11 +67,13 @@ impl GatewayHttpState {
         config: GatewayConfig,
         web_dist: Option<PathBuf>,
     ) -> Arc<Self> {
+        let snapshots = GatewaySnapshots::new(&core);
         Arc::new(Self {
             core,
             pairing,
             config: RwLock::new(config),
             web_dist_override: RwLock::new(web_dist),
+            snapshots,
         })
     }
 
@@ -896,11 +896,7 @@ async fn get_state(
     headers: HeaderMap,
     State(state): State<Arc<GatewayHttpState>>,
 ) -> Response {
-    snapshot_value_etag_response(
-        &headers,
-        pm_state_core(&state.core).await,
-        VolatileFilter::State { root_depth: 0 },
-    )
+    etagged_snapshot_response(&headers, state.snapshots.state(&state.core).await)
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -920,11 +916,14 @@ async fn get_pm_tokens(
     Query(query): Query<TokensQuery>,
     State(state): State<Arc<GatewayHttpState>>,
 ) -> Response {
-    let result = pm_tokens_with_status_core(&state.core, query.scope, query.force, query.machine).await;
+    let result = state
+        .snapshots
+        .tokens(&state.core, query.scope, query.force.unwrap_or(false), query.machine)
+        .await;
     if query.include_status {
         snapshot_etag_response(
             &headers,
-            result,
+            result.map(|r| r.as_ref().clone()),
             VolatileFilter::Tokens {
                 wrapped_payload: true,
             },
@@ -932,7 +931,7 @@ async fn get_pm_tokens(
     } else {
         snapshot_value_etag_response(
             &headers,
-            result.map(|r| r.payload),
+            result.map(|r| r.payload.clone()),
             VolatileFilter::Tokens {
                 wrapped_payload: false,
             },
@@ -944,11 +943,260 @@ async fn get_remote_states(
     headers: HeaderMap,
     State(state): State<Arc<GatewayHttpState>>,
 ) -> Response {
-    snapshot_etag_response(
-        &headers,
-        pm_remote_states_core(&state.core).await,
-        VolatileFilter::State { root_depth: 1 },
+    etagged_snapshot_response(&headers, state.snapshots.remote_states(&state.core).await)
+}
+
+// ---- Snapshot caches for /state, /tokens and /remote-states ------------------
+//
+// These reads cost from half a second (warm local state) to many seconds (cold
+// pmlib, token scans, a poll of every remote machine). The gateway keeps the last
+// result in memory (see `snapshot_cache`): fresh values are served as is, older
+// ones at once while one shared background load replaces them, and concurrent
+// requests share a single load.
+//
+// They stay current because:
+// - a ledger change (the watcher bumps `HostCore::state_generation` before it
+//   publishes the event), `HostCore::invalidate_state_cache`, or a successful
+//   mutating request (`SNAPSHOT_MUTATING_PATHS`) makes the cached state old, so
+//   the next `/state` waits for a new read (a client refetching after a WebSocket
+//   `ledger` event never gets the previous state);
+// - remote states are also dropped after a mutating request, and refreshed every
+//   `REMOTE_KEEPWARM_EVERY` while a client has asked for them recently;
+// - `force=true` on `/tokens` still waits for a new scan.
+
+const STATE_FRESH: Duration = Duration::from_millis(1500);
+const STATE_STALE: Duration = Duration::from_secs(10);
+const TOKENS_FRESH: Duration = Duration::from_secs(20);
+const TOKENS_STALE: Duration = Duration::from_secs(600);
+const REMOTE_FRESH: Duration = Duration::from_secs(10);
+const REMOTE_STALE: Duration = Duration::from_secs(600);
+const REMOTE_KEEPWARM_EVERY: Duration = Duration::from_secs(15);
+/// Background refreshes run only while a client asked within this window.
+const SNAPSHOT_DEMAND_WINDOW: Duration = Duration::from_secs(120);
+
+const STATE_KEY: &str = "state";
+const REMOTE_KEY: &str = "remote";
+
+/// Requests that can change PM state, here or on a remote machine.
+const SNAPSHOT_MUTATING_PATHS: &[&str] = &[
+    "/api/v1/pm/exec",
+    "/api/v1/pm/approval/decide",
+    "/api/v1/pm/stop-turn",
+    "/api/v1/quick/stop-turn",
+    "/api/v1/thread/stop-turn",
+    "/api/v1/hc/answer-question",
+    "/api/v1/hc/attach-space",
+    "/api/v1/hc/label",
+    "/api/v1/setup/run",
+];
+
+/// A snapshot with its ETag, computed once per load instead of per request.
+pub(crate) struct EtaggedSnapshot {
+    value: Value,
+    etag: String,
+}
+
+impl EtaggedSnapshot {
+    fn new(value: Value, filter: VolatileFilter) -> Self {
+        let etag = compute_canonical_etag(&value, filter);
+        Self { value, etag }
+    }
+}
+
+type SnapshotArc = Arc<EtaggedSnapshot>;
+
+pub(crate) struct GatewaySnapshots {
+    state: Arc<SnapshotCache<SnapshotArc>>,
+    remote: Arc<SnapshotCache<SnapshotArc>>,
+    tokens: Arc<SnapshotCache<Arc<TokenQueryResult>>>,
+}
+
+fn load_state(core: Arc<HostCore>) -> impl std::future::Future<Output = Result<SnapshotArc, String>> + Send + 'static {
+    async move {
+        let value = pm_state_core(&core).await?;
+        Ok(Arc::new(EtaggedSnapshot::new(value, VolatileFilter::State { root_depth: 0 })))
+    }
+}
+
+fn load_remote_states(core: Arc<HostCore>) -> impl std::future::Future<Output = Result<SnapshotArc, String>> + Send + 'static {
+    async move {
+        let states = pm_remote_states_core(&core).await?;
+        let value = serde_json::to_value(states).map_err(|e| e.to_string())?;
+        Ok(Arc::new(EtaggedSnapshot::new(value, VolatileFilter::State { root_depth: 1 })))
+    }
+}
+
+fn load_tokens(
+    core: Arc<HostCore>,
+    scope: Option<String>,
+    force: bool,
+    machine: Option<String>,
+) -> impl std::future::Future<Output = Result<Arc<TokenQueryResult>, String>> + Send + 'static {
+    async move {
+        pm_tokens_with_status_core(&core, scope, force.then_some(true), machine)
+            .await
+            .map(Arc::new)
+    }
+}
+
+fn tokens_cache_key(scope: Option<&str>, machine: Option<&str>) -> String {
+    let (machine, scope) = resolve_tokens_target(scope, machine);
+    format!(
+        "{}::{}",
+        machine.as_deref().unwrap_or(""),
+        scope.as_deref().unwrap_or("__all__")
     )
+}
+
+impl GatewaySnapshots {
+    fn new(core: &HostCore) -> Self {
+        Self {
+            state: Arc::new(
+                SnapshotCache::new(STATE_FRESH, STATE_STALE)
+                    .with_external_generation(core.state_generation.clone()),
+            ),
+            remote: Arc::new(SnapshotCache::new(REMOTE_FRESH, REMOTE_STALE)),
+            tokens: Arc::new(SnapshotCache::new(TOKENS_FRESH, TOKENS_STALE)),
+        }
+    }
+
+    async fn state(&self, core: &Arc<HostCore>) -> Result<SnapshotArc, String> {
+        let core = core.clone();
+        self.state.get(STATE_KEY, move || load_state(core)).await
+    }
+
+    async fn remote_states(&self, core: &Arc<HostCore>) -> Result<SnapshotArc, String> {
+        let core = core.clone();
+        self.remote.get(REMOTE_KEY, move || load_remote_states(core)).await
+    }
+
+    async fn tokens(
+        &self,
+        core: &Arc<HostCore>,
+        scope: Option<String>,
+        force: bool,
+        machine: Option<String>,
+    ) -> Result<Arc<TokenQueryResult>, String> {
+        let key = tokens_cache_key(scope.as_deref(), machine.as_deref());
+        let core = core.clone();
+        let loader = move || load_tokens(core, scope, force, machine);
+        if force {
+            self.tokens.get_forced(&key, loader).await
+        } else {
+            self.tokens.get(&key, loader).await
+        }
+    }
+
+    /// Start loading what a client opening the app asks for first.
+    fn prewarm(&self, core: &Arc<HostCore>) {
+        let c = core.clone();
+        self.state.refresh_in_background(STATE_KEY, move || load_state(c));
+        let c = core.clone();
+        self.tokens.refresh_in_background(&tokens_cache_key(None, None), move || {
+            load_tokens(c, None, false, None)
+        });
+        let c = core.clone();
+        self.remote.refresh_in_background(REMOTE_KEY, move || load_remote_states(c));
+    }
+
+    /// The watcher already bumped the state generation before publishing, so the
+    /// cached state is old by now; start the reload a client is about to ask for.
+    fn on_ledger_changed(&self, core: &Arc<HostCore>) {
+        if self.state.demanded_within(STATE_KEY, SNAPSHOT_DEMAND_WINDOW) {
+            let c = core.clone();
+            self.state.refresh_in_background(STATE_KEY, move || load_state(c));
+        }
+    }
+
+    fn keep_remote_warm(&self, core: &Arc<HostCore>) {
+        if self.remote.demanded_within(REMOTE_KEY, SNAPSHOT_DEMAND_WINDOW) {
+            let c = core.clone();
+            self.remote.refresh_in_background(REMOTE_KEY, move || load_remote_states(c));
+        }
+    }
+
+    pub(crate) fn after_write(&self) {
+        self.state.invalidate();
+        self.remote.invalidate();
+    }
+}
+
+/// Warm the snapshot caches now, then keep them current: reload state after
+/// ledger changes and remote states on a timer, while clients use them. Stops
+/// once the server holding `state` is gone.
+pub fn spawn_snapshot_warmer(state: &Arc<GatewayHttpState>) {
+    state.snapshots.prewarm(&state.core);
+    let weak = Arc::downgrade(state);
+    let mut events = state.core.event_bus.subscribe();
+    spawn_bg(async move {
+        let mut tick = tokio::time::interval(REMOTE_KEEPWARM_EVERY);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        tick.tick().await;
+        loop {
+            tokio::select! {
+                ev = events.recv() => {
+                    let ledger_changed = match ev {
+                        Ok((_, GatewayEvent::LedgerChanged(_))) => true,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => true,
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                        Ok(_) => false,
+                    };
+                    if !ledger_changed {
+                        continue;
+                    }
+                    // One reload for a burst of ledger events.
+                    while let Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) =
+                        events.try_recv()
+                    {}
+                    let Some(state) = weak.upgrade() else { break };
+                    state.snapshots.on_ledger_changed(&state.core);
+                }
+                _ = tick.tick() => {
+                    let Some(state) = weak.upgrade() else { break };
+                    state.snapshots.keep_remote_warm(&state.core);
+                }
+            }
+        }
+    });
+}
+
+/// After a successful mutating request, drop the cached state so the client's
+/// next read reflects its own write.
+async fn invalidate_snapshots_after_write(
+    State(state): State<Arc<GatewayHttpState>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let mutating =
+        req.method() == Method::POST && SNAPSHOT_MUTATING_PATHS.contains(&req.uri().path());
+    let resp = next.run(req).await;
+    if mutating && resp.status().is_success() {
+        state.snapshots.after_write();
+    }
+    resp
+}
+
+fn etagged_snapshot_response(req_headers: &HeaderMap, res: Result<SnapshotArc, String>) -> Response {
+    let snap = match res {
+        Ok(s) => s,
+        Err(err) => return core_result_to_response::<Value>(Err(err)),
+    };
+    let etag_hv = HeaderValue::from_str(&snap.etag)
+        .unwrap_or_else(|_| HeaderValue::from_static("W/\"0\""));
+    let cache_ctrl = HeaderValue::from_static("no-cache");
+    if if_none_match_matches(req_headers, &snap.etag) {
+        return (
+            StatusCode::NOT_MODIFIED,
+            [(header::ETAG, etag_hv), (header::CACHE_CONTROL, cache_ctrl)],
+        )
+            .into_response();
+    }
+    (
+        StatusCode::OK,
+        [(header::ETAG, etag_hv), (header::CACHE_CONTROL, cache_ctrl)],
+        Json(&snap.value),
+    )
+        .into_response()
 }
 
 #[derive(Debug, Deserialize)]
@@ -1853,6 +2101,10 @@ pub fn build_gateway_router(state: Arc<GatewayHttpState>) -> Router {
         .route("/api/v1/devices/:id", delete(delete_device))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
+            invalidate_snapshots_after_write,
+        ))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
             require_zero_trust_auth,
         ));
 
@@ -2659,5 +2911,77 @@ fi
 
         server.abort();
         let _ = server.await;
+    }
+}
+
+#[cfg(test)]
+mod snapshot_route_tests {
+    use super::*;
+    use crate::gateway::config::GatewayStore;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn counting_snapshot(
+        calls: &Arc<AtomicUsize>,
+    ) -> impl FnOnce() -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<SnapshotArc, String>> + Send>>
+    {
+        let calls = calls.clone();
+        move || {
+            Box::pin(async move {
+                let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(Arc::new(EtaggedSnapshot::new(json!({ "n": n }), VolatileFilter::None)))
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn only_successful_mutating_requests_drop_cached_snapshots() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pairing = PairingManager::new(GatewayStore::new(tmp.path().join("gateway")));
+        let state = GatewayHttpState::new(HostCore::new_arc(), Arc::new(pairing), GatewayConfig::default());
+
+        let app = Router::new()
+            .route("/api/v1/pm/exec", post(|| async { StatusCode::OK }))
+            .route("/api/v1/pm/stop-turn", post(|| async { StatusCode::BAD_GATEWAY }))
+            .route("/api/v1/project/query", post(|| async { StatusCode::OK }))
+            .route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                invalidate_snapshots_after_write,
+            ))
+            .with_state(state.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+
+        let state_calls = Arc::new(AtomicUsize::new(0));
+        let remote_calls = Arc::new(AtomicUsize::new(0));
+        let read = |path: &'static str| {
+            let snapshots = &state.snapshots;
+            let state_calls = state_calls.clone();
+            let remote_calls = remote_calls.clone();
+            let client = client.clone();
+            async move {
+                client
+                    .post(format!("http://{addr}{path}"))
+                    .send()
+                    .await
+                    .unwrap();
+                let s = snapshots.state.get(STATE_KEY, counting_snapshot(&state_calls)).await.unwrap();
+                let r = snapshots.remote.get(REMOTE_KEY, counting_snapshot(&remote_calls)).await.unwrap();
+                (s.value["n"].as_u64().unwrap(), r.value["n"].as_u64().unwrap())
+            }
+        };
+
+        // Fill both caches.
+        state.snapshots.state.get(STATE_KEY, counting_snapshot(&state_calls)).await.unwrap();
+        state.snapshots.remote.get(REMOTE_KEY, counting_snapshot(&remote_calls)).await.unwrap();
+
+        // A read-only POST and a failed write keep the cached values.
+        assert_eq!(read("/api/v1/project/query").await, (1, 1));
+        assert_eq!(read("/api/v1/pm/stop-turn").await, (1, 1));
+        // A successful write drops both, so the next read loads again.
+        assert_eq!(read("/api/v1/pm/exec").await, (2, 2));
     }
 }

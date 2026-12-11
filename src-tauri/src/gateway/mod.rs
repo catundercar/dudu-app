@@ -4,6 +4,7 @@ pub mod pairing;
 pub mod push;
 pub mod qr;
 pub mod routes;
+pub mod snapshot_cache;
 pub mod ws;
 
 use std::net::SocketAddr;
@@ -274,6 +275,7 @@ impl GatewayManager {
 
         let http_state =
             GatewayHttpState::new(self.core.clone(), self.pairing.clone(), config.clone());
+        routes::spawn_snapshot_warmer(&http_state);
         let router = build_gateway_router(http_state.clone());
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
 
@@ -327,6 +329,14 @@ impl GatewayManager {
         *self.last_error.lock().await = None;
 
         Ok(local_addr)
+    }
+
+    /// Tests: forget cached snapshots, as a write through the gateway would.
+    #[cfg(test)]
+    pub(crate) async fn drop_cached_snapshots(&self) {
+        if let Some(running) = self.server.lock().await.as_ref() {
+            running.http_state.snapshots.after_write();
+        }
     }
 
     pub async fn stop(&self) {
@@ -2355,6 +2365,190 @@ printf '{}\n'
         manager.stop().await;
     }
 
+    /// `/state` and `/tokens` through the snapshot caches: warmed at start,
+    /// concurrent requests share one pmlib call, a ledger change or `force=true`
+    /// gets a new read.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_gateway_snapshot_caches_share_loads_and_follow_ledger_changes() {
+        let base_env = crate::shell_env::resolve_environment().await;
+        let Some(base_py) = base_env.python else {
+            return;
+        };
+
+        let tmp = tempfile::tempdir().unwrap();
+        let ledger_home = tmp.path().join("ledger");
+        std::fs::create_dir_all(&ledger_home).unwrap();
+        let ledger_dir = ledger_home.clone();
+        let rev_file = tmp.path().join("rev.txt");
+        std::fs::write(&rev_file, "v1").unwrap();
+        let calls_file = tmp.path().join("calls.log");
+
+        let pkg_dir = tmp.path().join("pmlib");
+        std::fs::create_dir_all(&pkg_dir).unwrap();
+        std::fs::write(pkg_dir.join("__init__.py"), "").unwrap();
+        std::fs::write(
+            pkg_dir.join("__main__.py"),
+            format!(
+                r#"import json, sys, time
+cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+with open("{calls}", "a") as f:
+    f.write(cmd + "\n")
+time.sleep(0.4)
+rev = open("{rev}").read().strip()
+if cmd == "state":
+    print(json.dumps({{"home": "/tmp/mock", "rev": rev, "pms": [], "tasks": [], "events": []}}))
+else:
+    print(json.dumps({{"ok": True, "rev": rev, "scan_ms": 1, "projects": {{}}}}))
+"#,
+                calls = calls_file.display(),
+                rev = rev_file.display()
+            ),
+        )
+        .unwrap();
+
+        let env = ResolvedEnv {
+            home_dir: tmp.path().to_path_buf(),
+            path: base_env.path,
+            pm_home_env: Some(ledger_home.to_string_lossy().into_owned()),
+            ledger_home,
+            hc_path: None,
+            python: Some(crate::shell_env::PythonRuntime {
+                python_path: base_py.python_path,
+                pmlib_available: true,
+                pmlib_version: Some("0.9.9".to_string()),
+                pythonpath: Some(tmp.path().to_path_buf()),
+                pmlib_package_dir: Some(pkg_dir),
+                has_module_main: true,
+                has_rpc_module: false,
+                has_installer_module: false,
+                has_quick_module: false,
+                has_advisor_module: false,
+                fallback_pm_py: None,
+                fallback_setup_py: None,
+            }),
+            ..Default::default()
+        };
+        let count = |cmd: &str| {
+            std::fs::read_to_string(&calls_file)
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| *l == cmd)
+                .count()
+        };
+        async fn wait_until(mut ok: impl FnMut() -> bool) {
+            for _ in 0..200 {
+                if ok() {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            panic!("condition not reached in time");
+        }
+
+        let core = HostCore::new_with_env(env);
+        let store = GatewayStore::new(tmp.path().join("gw"));
+        let manager = Arc::new(GatewayManager::new(
+            core.clone(),
+            store,
+            Arc::new(DesktopFocusTracker::new()),
+        ));
+        let cfg = GatewayConfig {
+            enabled: true,
+            bind_host: "127.0.0.1".to_string(),
+            port: 0,
+            public_origin: None,
+            host_name: "cache-host".to_string(),
+        };
+        let addr = manager.start_with_config(&cfg).await.unwrap();
+        let base = format!("http://{}", addr);
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+
+        // 1) Start-up warms state and the all-projects token scan without a request.
+        wait_until(|| count("state") >= 1 && count("tokens") >= 1).await;
+
+        // 2) A burst of concurrent /state requests after an invalidation shares one load.
+        core.invalidate_state_cache().await;
+        let before = count("state");
+        let mut set = tokio::task::JoinSet::new();
+        for _ in 0..8 {
+            let client = client.clone();
+            let url = format!("{}/api/v1/state", base);
+            set.spawn(async move {
+                let resp = client.get(url).send().await.unwrap();
+                assert_eq!(resp.status(), 200);
+                resp.json::<Value>().await.unwrap()
+            });
+        }
+        while let Some(body) = set.join_next().await {
+            assert_eq!(body.unwrap()["rev"], "v1");
+        }
+        assert_eq!(count("state"), before + 1, "8 concurrent requests, one pmlib call");
+
+        // 3) A cached read is served without calling pmlib.
+        let started = std::time::Instant::now();
+        let cached: Value = client
+            .get(format!("{}/api/v1/state", base))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(cached["rev"], "v1");
+        assert!(started.elapsed() < std::time::Duration::from_millis(300));
+        assert_eq!(count("state"), before + 1);
+
+        // 4) A ledger change seen by the watcher: a client that refetches as soon
+        //    as the event arrives gets the new state, not the cached one.
+        std::fs::write(&rev_file, "v2").unwrap();
+        let mut events = core.event_bus.subscribe();
+        core.watcher.ensure_watching(&ledger_dir);
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        std::fs::create_dir_all(ledger_dir.join("tasks")).unwrap();
+        std::fs::write(ledger_dir.join("tasks").join("t-1.json"), "{}").unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                if let Ok((_, GatewayEvent::LedgerChanged(_))) = events.recv().await {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("ledger watcher published no change");
+        let after: Value = client
+            .get(format!("{}/api/v1/state", base))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(after["rev"], "v2");
+
+        // 5) Tokens: concurrent reads share the warmed scan; force=true runs a new one.
+        let tokens_before = count("tokens");
+        let (a, b) = tokio::join!(
+            client.get(format!("{}/api/v1/tokens", base)).send(),
+            client.get(format!("{}/api/v1/tokens", base)).send()
+        );
+        assert_eq!(a.unwrap().status(), 200);
+        assert_eq!(b.unwrap().status(), 200);
+        assert_eq!(count("tokens"), tokens_before);
+        let forced: Value = client
+            .get(format!("{}/api/v1/tokens?force=true", base))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(forced["rev"], "v2");
+        assert_eq!(count("tokens"), tokens_before + 1);
+
+        manager.stop().await;
+    }
+
     #[tokio::test]
     async fn test_etag_does_not_skip_machine_or_business_keys_named_now_or_scan_ms() {
         use crate::gateway::routes::{compute_canonical_etag, VolatileFilter};
@@ -2415,8 +2609,10 @@ printf '{}\n'
         let body1: Value = first.json().await.unwrap();
         assert_eq!(body1["now"]["tasks"][0]["title"], "before");
 
-        // Clock-only tick inside machine "now" still hits 304.
+        // Clock-only tick inside machine "now" still hits 304. The gateway caches
+        // remote states, so drop that copy after each rewrite of the file.
         save_remote("before", 1_796_473_009_123);
+        manager.drop_cached_snapshots().await;
         let clock_only = client
             .get(&url)
             .header("If-None-Match", &etag1)
@@ -2427,6 +2623,7 @@ printf '{}\n'
 
         // Task title change inside machine "now" MUST bust ETag and return 200.
         save_remote("after", 1_796_473_015_456);
+        manager.drop_cached_snapshots().await;
         let mutated = client
             .get(&url)
             .header("If-None-Match", &etag1)

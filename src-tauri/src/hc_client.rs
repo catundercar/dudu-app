@@ -1752,6 +1752,46 @@ fn update_remote_cache(
     cache.states
 }
 
+/// Per-machine timeout for reading a peer's PM state.
+const REMOTE_STATE_TIMEOUT_SECS: u64 = 25;
+const REMOTE_BACKOFF_BASE: Duration = Duration::from_secs(15);
+const REMOTE_BACKOFF_MAX: Duration = Duration::from_secs(300);
+
+/// Skips a peer that keeps failing (unreachable, timing out, bad output) for a
+/// growing while: 15s, 30s, 60s ... up to 5 min, reset by one success. A peer
+/// `hc` lists as connected but that does not answer would otherwise hold an
+/// `hc exec` open for the whole timeout on every poll. While skipped, its last
+/// good snapshot stays in the remote cache.
+#[derive(Debug, Default)]
+pub struct RemotePollBackoff {
+    failures: HashMap<String, (u32, std::time::Instant)>,
+}
+
+impl RemotePollBackoff {
+    pub fn delay_after(failures: u32) -> Duration {
+        let shift = failures.saturating_sub(1).min(16);
+        REMOTE_BACKOFF_BASE
+            .saturating_mul(1u32 << shift)
+            .min(REMOTE_BACKOFF_MAX)
+    }
+
+    pub fn ready(&self, machine: &str, now: std::time::Instant) -> bool {
+        self.failures
+            .get(machine)
+            .is_none_or(|(_, retry_at)| now >= *retry_at)
+    }
+
+    pub fn record(&mut self, machine: &str, ok: bool, now: std::time::Instant) {
+        if ok {
+            self.failures.remove(machine);
+            return;
+        }
+        let failures = self.failures.get(machine).map_or(0, |(n, _)| *n) + 1;
+        self.failures
+            .insert(machine.to_string(), (failures, now + Self::delay_after(failures)));
+    }
+}
+
 pub async fn pm_remote_states_core(core: &HostCore) -> Result<HashMap<String, Value>, String> {
     core.until_shutdown(poll_remote_states(core)).await
 }
@@ -1810,32 +1850,61 @@ async fn poll_remote_states(core: &HostCore) -> Result<HashMap<String, Value>, S
     let at = crate::gateway::pairing::now_epoch_ms();
     let targets = machine_poll_targets(&env).await?;
 
+    let due: Vec<String> = {
+        let backoff = core.remote_poll_backoff.lock().unwrap_or_else(|e| e.into_inner());
+        let now = std::time::Instant::now();
+        targets
+            .connected
+            .iter()
+            .filter(|m| backoff.ready(m, now))
+            .cloned()
+            .collect()
+    };
+
     let mut set = JoinSet::new();
-    for machine_name in targets.connected {
+    for machine_name in due {
         let env_clone = env.clone();
         set.spawn(async move {
             let script = build_remote_pm_shell_script(&["state".to_string()]);
             let remote_argv = vec!["sh".to_string(), "-c".to_string(), script];
-            let exec_res =
-                run_hc_remote_exec(&env_clone, &machine_name, None, &remote_argv, 25).await;
-            match exec_res {
+            let exec_res = run_hc_remote_exec(
+                &env_clone,
+                &machine_name,
+                None,
+                &remote_argv,
+                REMOTE_STATE_TIMEOUT_SECS,
+            )
+            .await;
+            let state = match exec_res {
                 Ok(cmd_res) if cmd_res.code == 0 => {
                     match serde_json::from_str::<Value>(cmd_res.stdout.trim()) {
                         Ok(val) if ["pms", "tasks", "events"].iter().all(|key| val[key].is_array()) => {
-                            Some((machine_name, val))
+                            Some(val)
                         }
                         _ => None,
                     }
                 }
                 _ => None,
-            }
+            };
+            (machine_name, state)
         });
     }
 
     let mut results = HashMap::new();
+    let mut outcomes = Vec::new();
     while let Some(joined) = set.join_next().await {
-        if let Ok(Some((name, val))) = joined {
-            results.insert(name, val);
+        if let Ok((name, state)) = joined {
+            outcomes.push((name.clone(), state.is_some()));
+            if let Some(val) = state {
+                results.insert(name, val);
+            }
+        }
+    }
+    {
+        let mut backoff = core.remote_poll_backoff.lock().unwrap_or_else(|e| e.into_inner());
+        let now = std::time::Instant::now();
+        for (name, ok) in outcomes {
+            backoff.record(&name, ok, now);
         }
     }
 
@@ -2215,6 +2284,104 @@ mod tests {
         std::fs::remove_file(dir.join(APP_REMOTE_STATES)).unwrap();
         std::fs::write(dir.join("remote-states.json"), json!({"devbox": {"pms": []}}).to_string()).unwrap();
         assert!(recent_remote_cache_states(dir, now, 45_000).is_none());
+    }
+
+    #[test]
+    fn remote_poll_backoff_grows_caps_and_resets() {
+        assert_eq!(RemotePollBackoff::delay_after(1), Duration::from_secs(15));
+        assert_eq!(RemotePollBackoff::delay_after(2), Duration::from_secs(30));
+        assert_eq!(RemotePollBackoff::delay_after(4), Duration::from_secs(120));
+        assert_eq!(RemotePollBackoff::delay_after(5), Duration::from_secs(240));
+        assert_eq!(RemotePollBackoff::delay_after(6), Duration::from_secs(300));
+        assert_eq!(RemotePollBackoff::delay_after(60), Duration::from_secs(300));
+
+        let t0 = std::time::Instant::now();
+        let mut b = RemotePollBackoff::default();
+        assert!(b.ready("peer-a", t0));
+        b.record("peer-a", false, t0);
+        assert!(!b.ready("peer-a", t0 + Duration::from_secs(14)));
+        assert!(b.ready("peer-a", t0 + Duration::from_secs(15)));
+        // Other peers are unaffected.
+        assert!(b.ready("peer-b", t0));
+
+        let t1 = t0 + Duration::from_secs(15);
+        b.record("peer-a", false, t1);
+        assert!(!b.ready("peer-a", t1 + Duration::from_secs(29)));
+        assert!(b.ready("peer-a", t1 + Duration::from_secs(30)));
+
+        b.record("peer-a", true, t1 + Duration::from_secs(30));
+        assert!(b.ready("peer-a", t1 + Duration::from_secs(30)));
+        b.record("peer-a", false, t1 + Duration::from_secs(30));
+        assert!(b.ready("peer-a", t1 + Duration::from_secs(45)), "a success resets the delay");
+    }
+
+    /// A peer that hangs is polled once, then skipped while backing off, and its
+    /// last good snapshot stays in the cache; a healthy peer is polled every time.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn offline_peer_is_skipped_during_backoff_and_keeps_its_snapshot() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let ledger_home = tmp.path().join("ledger");
+        std::fs::create_dir_all(ledger_home.join("cache")).unwrap();
+        let log = tmp.path().join("exec.log");
+        let mock_hc = tmp.path().join("hc");
+        std::fs::write(
+            &mock_hc,
+            format!(
+                r#"#!/bin/sh
+if [ "$1" = "ls" ] || [ "$1" = "machine" ]; then
+  printf '{{"terminals":[],"machines":[{{"name":"peer-up","state":"connected"}},{{"name":"peer-down","state":"connected"}}]}}\n'
+  exit 0
+fi
+if [ "$1" = "exec" ]; then
+  for a in "$@"; do
+    case "$a" in
+      peer-down) echo down >> "{log}"; exit 1 ;;
+      peer-up) echo up >> "{log}"; printf '{{"pms":[],"tasks":[],"events":[]}}\n'; exit 0 ;;
+    esac
+  done
+fi
+printf '{{}}\n'
+"#,
+                log = log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&mock_hc, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        // An earlier good snapshot of the peer that is now down.
+        let envelope = json!({"contract_version": 1, "at": 1, "states": {"peer-down": {"pms": [], "tasks": [], "events": [], "marker": "last-good"}}});
+        std::fs::write(
+            ledger_home.join("cache").join(APP_REMOTE_STATES),
+            envelope.to_string(),
+        )
+        .unwrap();
+
+        let env = ResolvedEnv {
+            home_dir: tmp.path().to_path_buf(),
+            ledger_home,
+            hc_path: Some(mock_hc),
+            hc_version: Some("0.1.0".to_string()),
+            ..Default::default()
+        };
+        let core = HostCore::new_with_env(env);
+
+        let first = pm_remote_states_core(&core).await.unwrap();
+        assert!(first.contains_key("peer-up"));
+        assert_eq!(first["peer-down"]["marker"], "last-good");
+        let second = pm_remote_states_core(&core).await.unwrap();
+        assert_eq!(second["peer-down"]["marker"], "last-good");
+
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(calls.matches("down").count(), 1, "peer-down is backing off: {calls}");
+        assert_eq!(calls.matches("up").count(), 2, "{calls}");
+        assert!(!core
+            .remote_poll_backoff
+            .lock()
+            .unwrap()
+            .ready("peer-down", std::time::Instant::now()));
     }
 
     #[test]
