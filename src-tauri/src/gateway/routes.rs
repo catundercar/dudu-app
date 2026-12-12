@@ -9,7 +9,7 @@ use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -29,6 +29,8 @@ use crate::hc_client::{
     hc_keys_core, hc_label_core, hc_read_core, hc_send_core,
     hc_spawn_workbench_shell_for_scope_core, hc_terminals_core, hc_verify_workbench_shell_core,
     hc_verify_workbench_shell_for_scope_core, pm_remote_states_core, qualify_hc_terminal,
+    hc_machine_add_core, hc_machine_list_core, hc_machine_remove_core, hc_machine_rename_core,
+    hc_machine_test_core, hc_machine_update_core, HcMachineAddInput,
 };
 use crate::host_core::HostCore;
 use crate::os_ops::directories::{list_dir_entries_core, list_dirs_core};
@@ -2056,6 +2058,81 @@ async fn delete_device(
     }
 }
 
+// Remote machines. Listing and testing are reads, open to any signed-in caller like
+// `/hc/terminals`; adding (`--via` runs a command on this computer), renaming, removing and
+// updating change this computer's hc setup, so only its owner may, like `/devices`.
+
+fn local_owner_only(identity: &Option<Extension<CallerIdentity>>) -> Option<Response> {
+    match identity {
+        Some(Extension(CallerIdentity::LocalOwner)) => None,
+        _ => Some(json_err(StatusCode::FORBIDDEN, "forbidden", "Local owner required")),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HcMachineBody {
+    machine: String,
+    #[serde(default)]
+    new_name: Option<String>,
+}
+
+async fn get_hc_machines(State(state): State<Arc<GatewayHttpState>>) -> Response {
+    (StatusCode::OK, Json(hc_machine_list_core(&state.core).await)).into_response()
+}
+
+async fn post_hc_machine_test(
+    State(state): State<Arc<GatewayHttpState>>,
+    Json(body): Json<HcMachineBody>,
+) -> Response {
+    (StatusCode::OK, Json(hc_machine_test_core(&state.core, body.machine).await)).into_response()
+}
+
+async fn post_hc_machine_add(
+    identity: Option<Extension<CallerIdentity>>,
+    State(state): State<Arc<GatewayHttpState>>,
+    Json(body): Json<HcMachineAddInput>,
+) -> Response {
+    if let Some(denied) = local_owner_only(&identity) {
+        return denied;
+    }
+    (StatusCode::OK, Json(hc_machine_add_core(&state.core, body).await)).into_response()
+}
+
+async fn post_hc_machine_rename(
+    identity: Option<Extension<CallerIdentity>>,
+    State(state): State<Arc<GatewayHttpState>>,
+    Json(body): Json<HcMachineBody>,
+) -> Response {
+    if let Some(denied) = local_owner_only(&identity) {
+        return denied;
+    }
+    let new_name = body.new_name.unwrap_or_default();
+    (StatusCode::OK, Json(hc_machine_rename_core(&state.core, body.machine, new_name).await)).into_response()
+}
+
+async fn post_hc_machine_remove(
+    identity: Option<Extension<CallerIdentity>>,
+    State(state): State<Arc<GatewayHttpState>>,
+    Json(body): Json<HcMachineBody>,
+) -> Response {
+    if let Some(denied) = local_owner_only(&identity) {
+        return denied;
+    }
+    (StatusCode::OK, Json(hc_machine_remove_core(&state.core, body.machine).await)).into_response()
+}
+
+async fn post_hc_machine_update(
+    identity: Option<Extension<CallerIdentity>>,
+    State(state): State<Arc<GatewayHttpState>>,
+    Json(body): Json<HcMachineBody>,
+) -> Response {
+    if let Some(denied) = local_owner_only(&identity) {
+        return denied;
+    }
+    (StatusCode::OK, Json(hc_machine_update_core(&state.core, body.machine).await)).into_response()
+}
+
 pub fn build_gateway_router(state: Arc<GatewayHttpState>) -> Router {
     let protected = Router::new()
         .route("/api/v1/bootstrap", get(get_bootstrap))
@@ -2097,6 +2174,12 @@ pub fn build_gateway_router(state: Arc<GatewayHttpState>) -> Router {
             "/api/v1/workbench/annotations/image",
             post(post_workbench_annotation_image),
         )
+        .route("/api/v1/hc/machines", get(get_hc_machines))
+        .route("/api/v1/hc/machines/test", post(post_hc_machine_test))
+        .route("/api/v1/hc/machines/add", post(post_hc_machine_add))
+        .route("/api/v1/hc/machines/rename", post(post_hc_machine_rename))
+        .route("/api/v1/hc/machines/remove", post(post_hc_machine_remove))
+        .route("/api/v1/hc/machines/update", post(post_hc_machine_update))
         .route("/api/v1/devices", get(get_devices))
         .route("/api/v1/devices/:id", delete(delete_device))
         .route_layer(middleware::from_fn_with_state(
@@ -2983,5 +3066,83 @@ mod snapshot_route_tests {
         assert_eq!(read("/api/v1/pm/stop-turn").await, (1, 1));
         // A successful write drops both, so the next read loads again.
         assert_eq!(read("/api/v1/pm/exec").await, (2, 2));
+    }
+}
+
+#[cfg(test)]
+mod hc_machine_route_tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn machine_writes_are_for_the_local_owner_reads_for_paired_devices() {
+        use crate::gateway::config::GatewayStore;
+        use crate::shell_env::ResolvedEnv;
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("hc.log");
+        let hc = tmp.path().join("hc");
+        std::fs::write(
+            &hc,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> \"{}\"\nif [ \"$2\" = ls ]; then printf '{{\"machines\":[]}}\\n'; else printf '{{\"removed\":\"dev\"}}\\n'; fi\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&hc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let core = HostCore::new_with_env(ResolvedEnv {
+            path: "/usr/bin:/bin".into(),
+            home_dir: tmp.path().into(),
+            ledger_home: tmp.path().into(),
+            hc_path: Some(hc),
+            ..Default::default()
+        });
+        let pairing = Arc::new(PairingManager::new(GatewayStore::new(tmp.path().join("gateway"))));
+        let code = pairing.create_pair_code("http://127.0.0.1:0", "demo-host").unwrap();
+        let paired = pairing
+            .submit_pair_request(&PairRequest { code: code.code, device_name: Some("phone".into()) }, "demo-host")
+            .unwrap();
+        let state = GatewayHttpState::new(core, pairing, GatewayConfig::default());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let router = build_gateway_router(state).into_make_service_with_connect_info::<std::net::SocketAddr>();
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+
+        // A paired phone may list machines but not add, rename, remove or update one.
+        let list = client.get(format!("{base}/api/v1/hc/machines")).bearer_auth(&paired.token).send().await.unwrap();
+        assert_eq!(list.status(), StatusCode::OK);
+        assert_eq!(list.json::<Value>().await.unwrap()["ok"], true);
+        for (path, body) in [
+            ("add", json!({"target": "vps", "via": "sh -c 'touch /tmp/x'", "name": "x"})),
+            ("rename", json!({"machine": "dev", "newName": "dev2"})),
+            ("remove", json!({"machine": "dev"})),
+            ("update", json!({"machine": "dev"})),
+        ] {
+            let res = client
+                .post(format!("{base}/api/v1/hc/machines/{path}"))
+                .bearer_auth(&paired.token)
+                .json(&body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::FORBIDDEN, "{path}");
+        }
+        let calls = std::fs::read_to_string(&log).unwrap_or_default();
+        assert!(!calls.contains("add") && !calls.contains("rm"), "{calls}");
+
+        // The owner, on this computer, may.
+        let removed = client
+            .post(format!("{base}/api/v1/hc/machines/remove"))
+            .json(&json!({"machine": "dev"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(removed.status(), StatusCode::OK);
+        assert_eq!(removed.json::<Value>().await.unwrap()["result"]["removed"], "dev");
+        assert!(std::fs::read_to_string(&log).unwrap().contains("machine rm --json -- dev"));
+        server.abort();
     }
 }
