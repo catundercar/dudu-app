@@ -1131,10 +1131,11 @@ pub async fn pm_state_core(core: &HostCore) -> Result<Value, String> {
 }
 
 async fn read_pm_state(core: &HostCore) -> Result<Value, String> {
+    let generation = core.state_generation();
     {
         let guard = core.state_cache.read().await;
-        if let Some((cached_at, ref val)) = *guard {
-            if cached_at.elapsed() < STATE_CACHE_TTL {
+        if let Some((cached_at, cached_generation, ref val)) = *guard {
+            if cached_generation == generation && cached_at.elapsed() < STATE_CACHE_TTL {
                 return Ok(val.clone());
             }
         }
@@ -1211,7 +1212,7 @@ async fn read_pm_state(core: &HostCore) -> Result<Value, String> {
     // Reconcile local Quick sessions whose terminal link was wiped while their PTY is still live.
     quick::reconcile_quick_sessions_in_state(core, &mut value).await;
 
-    *core.state_cache.write().await = Some((std::time::Instant::now(), value.clone()));
+    *core.state_cache.write().await = Some((std::time::Instant::now(), generation, value.clone()));
 
     Ok(value)
 }

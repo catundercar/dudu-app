@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::future::Future;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use serde_json::Value;
@@ -29,7 +30,13 @@ pub struct HostCore {
     pub pmlib_heavy_rpc: PmlibRpcManager,
     pub(crate) remote_identity_warnings: Mutex<HashMap<String, String>>,
     pub(crate) state_identity_warning: Mutex<Option<String>>,
-    pub state_cache: RwLock<Option<(Instant, Value)>>,
+    /// Last local state read: (when, `state_generation` at the start of the read, value).
+    pub state_cache: RwLock<Option<(Instant, u64, Value)>>,
+    /// Bumped by `invalidate_state_cache` and by the ledger watcher before it
+    /// publishes a change. A cached state read under an older generation is not
+    /// served, here or in the gateway's cache.
+    pub state_generation: Arc<AtomicU64>,
+    pub(crate) remote_poll_backoff: std::sync::Mutex<crate::hc_client::RemotePollBackoff>,
     pub tokens_cache: RwLock<HashMap<String, (Instant, TokenQueryResult)>>,
     pub hc_rpc: HcRpcManager,
     pub question_answers: QuestionAnswerCoordinator,
@@ -53,8 +60,9 @@ impl HostCore {
     pub(crate) fn with_shutdown(shutdown: watch::Sender<bool>) -> Self {
         let event_bus = EventBus::new();
         let children = Arc::new(RpcChildren::default());
+        let state_generation = Arc::new(AtomicU64::new(0));
         Self {
-            watcher: LedgerWatcherManager::new(event_bus.clone()),
+            watcher: LedgerWatcherManager::new(event_bus.clone(), state_generation.clone()),
             transcript_watcher: TranscriptWatcher::new(event_bus.clone()),
             workbench: Arc::new(WorkbenchManager::new(event_bus.clone())),
             event_bus,
@@ -66,6 +74,8 @@ impl HostCore {
             state_identity_warning: Mutex::new(None),
             remote_identity_warnings: Mutex::new(HashMap::new()),
             state_cache: RwLock::new(None),
+            state_generation,
+            remote_poll_backoff: std::sync::Mutex::new(Default::default()),
             tokens_cache: RwLock::new(HashMap::new()),
             hc_rpc: HcRpcManager::with_children(children.clone()),
             question_answers: QuestionAnswerCoordinator::default(),
@@ -129,7 +139,12 @@ impl HostCore {
         self.refresh_env().await
     }
 
+    pub fn state_generation(&self) -> u64 {
+        self.state_generation.load(Ordering::SeqCst)
+    }
+
     pub async fn invalidate_state_cache(&self) {
+        self.state_generation.fetch_add(1, Ordering::SeqCst);
         *self.state_cache.write().await = None;
     }
 

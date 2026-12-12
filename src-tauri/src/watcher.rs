@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime};
 
@@ -67,13 +68,17 @@ struct ActiveWatch {
 
 pub struct LedgerWatcherManager {
     event_bus: EventBus,
+    /// `HostCore::state_generation`: bumped before a ledger change is published,
+    /// so a client that refetches on the event never reads a cached old state.
+    state_generation: Arc<AtomicU64>,
     active: Mutex<Option<ActiveWatch>>,
 }
 
 impl LedgerWatcherManager {
-    pub fn new(event_bus: EventBus) -> Self {
+    pub fn new(event_bus: EventBus, state_generation: Arc<AtomicU64>) -> Self {
         Self {
             event_bus,
+            state_generation,
             active: Mutex::new(None),
         }
     }
@@ -136,6 +141,7 @@ impl LedgerWatcherManager {
         let watch_root = canonical.clone();
         let raw_root = ledger_home.to_path_buf();
         let bus = self.event_bus.clone();
+        let state_generation = self.state_generation.clone();
 
         // Debounce loop (80ms coalescing window)
         spawn_bg(async move {
@@ -168,6 +174,9 @@ impl LedgerWatcherManager {
                     }
                 }
 
+                if !grouped.is_empty() {
+                    state_generation.fetch_add(1, Ordering::SeqCst);
+                }
                 for kind in ["tasks", "pms", "projects", "quick", "other"] {
                     if let Some(paths_set) = grouped.remove(kind) {
                         let payload = LedgerChangedEvent {
