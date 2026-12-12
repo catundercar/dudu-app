@@ -655,6 +655,119 @@ describe('iPad interactive 1:1 sidebar & workbench gestures integration', () => 
     expectOverlaysAtRest();
   });
 
+  it('never stacks the left drawer and an empty right reveal proxy over the open workbench (IMG_0017)', async () => {
+    const shell = await mountIpadMiniLandscape();
+    const q = (id: string) => container!.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+    const inlineSidebar = q('sidebar-inline-aside');
+    const splitAside = q('split-workbench-aside');
+    const drawer = q('adaptive-sidebar-drawer');
+    const drawerScrim = q('adaptive-sidebar-drawer-scrim');
+    const drawerPanel = q('adaptive-sidebar-drawer-panel');
+    const revealLayer = q('adaptive-right-workbench-reveal');
+    const revealScrim = q('adaptive-right-workbench-reveal-scrim');
+    const revealPanel = q('adaptive-right-workbench-reveal-panel');
+    const drawerPanelWidth = drawerPanel.style.width;
+    expect(revealPanel.style.width).toMatch(/^\d+px$/);
+
+    // Neither proxy may stay on screen: resting visuals are CSS-only (data-open='false' hides
+    // both), and the React-owned width must survive (a cleared width shrink-wrapped the proxy
+    // to its title — the ~22% "black" header-only panel in the screenshot).
+    const expectNoProxyOnScreen = () => {
+      expect(drawer.dataset.open).toBe('false');
+      expect(drawer.style.pointerEvents).toBe('');
+      expect(drawerScrim.style.opacity).toBe('');
+      expect(drawerPanel.style.transform).toBe('');
+      expect(drawerPanel.style.width).toBe(drawerPanelWidth);
+      expect(revealLayer.dataset.open).toBe('false');
+      expect(revealLayer.style.pointerEvents).toBe('');
+      expect(revealScrim.style.opacity).toBe('');
+      expect(revealPanel.style.transform).toBe('');
+      expect(revealPanel.style.width).toMatch(/^\d+px$/);
+      expect(shell.dataset.sidebarGestureActive).toBeUndefined();
+    };
+
+    // 1. Right-edge swipe opens the workbench (the sequence that left the reveal proxy stuck).
+    await act(async () => {
+      dispatchSwipe(shell, [
+        { x: 1120, y: 320, t: 1000 },
+        { x: 1040, y: 321, t: 1040 },
+        { x: 900, y: 322, t: 1080 },
+      ]);
+    });
+    await waitMs(320);
+    await flush();
+    expect(splitAside.dataset.panelOpen).toBe('true');
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('true');
+    expectNoProxyOnScreen();
+
+    // 2. Left-edge swipe: side columns are exclusive, never a dimmed drawer over the workbench.
+    await act(async () => {
+      dispatchSwipe(shell, [
+        { x: 16, y: 320, t: 2000 },
+        { x: 90, y: 321, t: 2050 },
+        { x: 150, y: 322, t: 2100 },
+      ]);
+    });
+    await waitMs(320);
+    await flush();
+    expect(splitAside.dataset.panelOpen).toBe('false');
+    expect(inlineSidebar.dataset.sidebarCollapsed).toBe('false');
+    expectNoProxyOnScreen();
+  });
+
+  it('ignores a right-edge touch that starts before the committed swipe has re-rendered', async () => {
+    const shell = await mountIpadMiniLandscape();
+    const q = (id: string) => container!.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+    const splitAside = q('split-workbench-aside');
+    const revealLayer = q('adaptive-right-workbench-reveal');
+    const revealPanel = q('adaptive-right-workbench-reveal-panel');
+
+    // First right-edge swipe commits; its settle animation is still running (no wait).
+    await act(async () => {
+      dispatchSwipe(shell, [
+        { x: 1120, y: 320, t: 1000 },
+        { x: 1040, y: 321, t: 1040 },
+        { x: 880, y: 322, t: 1080 },
+      ]);
+      // A quick second right-edge swipe in the same task: its touchstart flushes the pending
+      // commit (workbench opens) but the gesture snapshot still says "closed". It must not
+      // drag the reveal proxy in over the workbench that is opening.
+      shell.dispatchEvent(
+        makeTouchEvent('touchstart', [{ clientX: 1120, clientY: 330, identifier: 2 }], 1100),
+      );
+      shell.dispatchEvent(
+        makeTouchEvent('touchmove', [{ clientX: 1000, clientY: 331, identifier: 2 }], 1130),
+      );
+    });
+    await waitMs(32);
+    expect(shell.dataset.sidebarGestureActive).toBeUndefined();
+    expect(revealLayer.dataset.open).toBe('false');
+    expect(revealPanel.style.transform).toBe('');
+
+    await act(async () => {
+      shell.dispatchEvent(
+        makeTouchEvent('touchend', [{ clientX: 1000, clientY: 331, identifier: 2 }], 1150),
+      );
+    });
+    await waitMs(320);
+    await flush();
+    expect(splitAside.dataset.panelOpen).toBe('true');
+    expect(revealLayer.dataset.open).toBe('false');
+    expect(revealPanel.style.transform).toBe('');
+
+    // Once React has re-rendered, gestures work again: swipe right inside the workbench closes it.
+    await act(async () => {
+      dispatchSwipe(splitAside, [
+        { x: 820, y: 300, t: 3000 },
+        { x: 920, y: 302, t: 3050 },
+        { x: 1020, y: 303, t: 3100 },
+      ]);
+    });
+    await waitMs(320);
+    await flush();
+    expect(splitAside.dataset.panelOpen).toBe('false');
+  });
+
   it('snaps gesture proxy panels to rest without a CSS transition on commit (no flash over the real column)', async () => {
     const shell = await mountIpadMiniLandscape();
     const inlineSidebar = container!.querySelector<HTMLElement>('[data-testid="sidebar-inline-aside"]')!;
