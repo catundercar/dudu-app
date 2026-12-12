@@ -437,7 +437,7 @@ describe('iPadOS WKWebView sidebar single-tap regression suite', () => {
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
-  it('switches projects and opens New Project / Quick on the FIRST tap inside the slide-over left drawer and dismisses the drawer cleanly', async () => {
+  it('expands the inline sidebar (closing the right workbench) instead of a stacked drawer and switches projects on the FIRST tap', async () => {
     setUserAgent('Mozilla/5.0 (iPad; CPU OS 18_2 like Mac OS X) AppleWebKit/605.1.15', 5);
     setViewport(1133, 744);
 
@@ -454,8 +454,10 @@ describe('iPadOS WKWebView sidebar single-tap regression suite', () => {
       wbToggle.click();
     });
     await flush(4);
+    const inlineAside = container!.querySelector<HTMLElement>('[data-testid="sidebar-inline-aside"]')!;
+    expect(inlineAside.dataset.sidebarCollapsed).toBe('true');
 
-    // Open slide-over drawer
+    // Expand left: mutually exclusive with the right workbench in tablet-compact
     const expandBtn = container!.querySelector<HTMLButtonElement>(
       '[data-testid="project-expand-sidebar-btn"]',
     )!;
@@ -465,68 +467,24 @@ describe('iPadOS WKWebView sidebar single-tap regression suite', () => {
     await flush(4);
 
     const drawer = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer"]')!;
-    const drawerAside = container!.querySelector<HTMLElement>('[data-testid="sidebar-drawer-aside"]')!;
-    expect(drawer.dataset.open).toBe('true');
-
-    // First tap on pm-beta inside drawer switches project AND closes drawer
-    const drawerBetaRow = drawerAside.querySelector<HTMLElement>('[data-testid="sidebar-pm-row-pm-beta"]')!;
-    await act(async () => {
-      dispatchSingleTap(drawerBetaRow, { x: 120, y: 220 });
-    });
-    await flush(4);
-
     expect(drawer.dataset.open).toBe('false');
-    const inlineBetaRow = container!.querySelector<HTMLElement>(
-      '[data-testid="sidebar-inline-aside"] [data-testid="sidebar-pm-row-pm-beta"]',
-    )!;
-    expect(inlineBetaRow.dataset.selected).toBe('true');
+    expect(inlineAside.dataset.sidebarCollapsed).toBe('false');
+    expect(
+      container!.querySelector<HTMLElement>('[data-testid="split-workbench-aside"]')?.dataset.panelOpen,
+    ).toBe('false');
 
-    // Switching to pm-beta (whose workbench is closed) auto-restores inline sidebar.
-    // Open pm-beta's right workbench to re-enter compact drawer mode, then tap Quick and + New Project inside drawer.
+    // First tap on pm-beta in the restored inline sidebar switches project
+    const inlineBetaRow = inlineAside.querySelector<HTMLElement>('[data-testid="sidebar-pm-row-pm-beta"]')!;
     await act(async () => {
-      container!.querySelector<HTMLButtonElement>('[data-testid="project-workbench-toggle-btn"]')!.click();
+      dispatchSingleTap(inlineBetaRow, { x: 120, y: 220 });
     });
     await flush(4);
-    await act(async () => {
-      container!.querySelector<HTMLButtonElement>('[data-testid="project-expand-sidebar-btn"]')!.click();
-    });
-    await flush(4);
-    expect(drawer.dataset.open).toBe('true');
-
-    const drawerNewBtn = drawerAside.querySelector<HTMLButtonElement>(
-      'button[aria-label="新建项目"], button[aria-label="New project"]',
-    )!;
-    await act(async () => {
-      dispatchSingleTap(drawerNewBtn, { x: 215, y: 74 });
-    });
-    await flush(4);
-    expect(drawer.dataset.open).toBe('false');
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-
-    // Close modal, re-open drawer, and single-tap Quick Agents row -> switches to Quick AND dismisses drawer
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    });
-    await flush(4);
-    await act(async () => {
-      container!.querySelector<HTMLButtonElement>('[data-testid="project-expand-sidebar-btn"]')!.click();
-    });
-    await flush(4);
-    expect(drawer.dataset.open).toBe('true');
-
-    const drawerQuickRow = drawerAside.querySelector<HTMLElement>(
-      '[data-testid="sidebar-quick-agents-row"]',
-    )!;
-    await act(async () => {
-      dispatchSingleTap(drawerQuickRow, { x: 110, y: 120 });
-    });
-    await flush(4);
-    expect(drawer.dataset.open).toBe('false');
     expect(
       container!.querySelector<HTMLElement>(
-        '[data-testid="sidebar-inline-aside"] [data-testid="sidebar-quick-agents-row"]',
+        '[data-testid="sidebar-inline-aside"] [data-testid="sidebar-pm-row-pm-beta"]',
       )!.dataset.selected,
     ).toBe('true');
+    expect(drawer.dataset.open).toBe('false');
   });
 
   it('delivers the first tap on a project row even while a left-inline-open or left-drawer-open swipe settle animation is still in flight', async () => {

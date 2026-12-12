@@ -144,6 +144,14 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
     let deferredDrawerTapCleanup: (() => void) | null = null;
     let deferredDrawerResetHandle: number | null = null;
 
+    // Gesture surfaces temporarily override the React-owned inline `width`; keep the original
+    // so a reset restores it instead of wiping it (React only re-applies props that change).
+    let savedDrawerPanelWidth: string | null = null;
+    let savedRightRevealPanelWidth: string | null = null;
+    // Touch events keep firing at the original target even after it is detached from the DOM,
+    // where they no longer bubble to `shell`; listen on the target itself for the gesture end.
+    let detachedEndTarget: EventTarget | null = null;
+
     let savedBodyUserSelect: string | null = null;
     let savedBodyWebkitUserSelect: string | null = null;
 
@@ -228,26 +236,50 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
       }
     };
 
-    const resetDrawerInlineStyles = () => {
-      const layer = drawerLayerRef.current;
-      const scrim = drawerScrimRef.current;
-      const panel = drawerPanelRef.current;
-      if (layer) {
-        layer.style.pointerEvents = '';
-        delete layer.dataset.gestureDragging;
-      }
+    /**
+     * Hands a gesture proxy surface (scrim + panel) back to its CSS resting state *instantly*.
+     * Clearing the inline transform/opacity while the CSS transition is active would animate the
+     * proxy out over the real sidebar/workbench that just took its place (a visible flash), so
+     * the transition is disabled, the new state is flushed with a forced reflow, and only then
+     * is the CSS transition handed back.
+     */
+    const snapToRest = (scrim: HTMLElement | null, panel: HTMLElement | null) => {
+      if (scrim) scrim.style.transition = 'none';
+      if (panel) panel.style.transition = 'none';
       if (scrim) {
-        scrim.style.transition = '';
         scrim.style.opacity = '';
         scrim.style.willChange = '';
       }
       if (panel) {
-        panel.style.transition = '';
         panel.style.transform = '';
         panel.style.willChange = '';
         panel.style.boxShadow = '';
-        panel.style.width = '';
       }
+      // Force style/layout flush so the resting values apply without a transition.
+      void (panel ?? scrim)?.offsetWidth;
+      if (scrim) scrim.style.transition = '';
+      if (panel) panel.style.transition = '';
+    };
+
+    /**
+     * @param restingOpen When the gesture is about to commit a drawer state change, the
+     *   `data-open` the drawer will rest in. Set before snapping so CSS already shows the final
+     *   state instead of the previous one until React re-renders.
+     */
+    const resetDrawerInlineStyles = (restingOpen?: boolean) => {
+      const layer = drawerLayerRef.current;
+      const scrim = drawerScrimRef.current;
+      const panel = drawerPanelRef.current;
+      if (layer) {
+        if (restingOpen !== undefined) layer.dataset.open = restingOpen ? 'true' : 'false';
+        layer.style.pointerEvents = '';
+        delete layer.dataset.gestureDragging;
+      }
+      snapToRest(scrim, panel);
+      if (panel && savedDrawerPanelWidth !== null) {
+        panel.style.width = savedDrawerPanelWidth;
+      }
+      savedDrawerPanelWidth = null;
     };
 
     const resetRightRevealInlineStyles = () => {
@@ -259,18 +291,11 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
         layer.dataset.open = 'false';
         delete layer.dataset.gestureDragging;
       }
-      if (scrim) {
-        scrim.style.transition = '';
-        scrim.style.opacity = '';
-        scrim.style.willChange = '';
+      snapToRest(scrim, panel);
+      if (panel && savedRightRevealPanelWidth !== null) {
+        panel.style.width = savedRightRevealPanelWidth;
       }
-      if (panel) {
-        panel.style.transition = '';
-        panel.style.transform = '';
-        panel.style.willChange = '';
-        panel.style.boxShadow = '';
-        panel.style.width = '';
-      }
+      savedRightRevealPanelWidth = null;
     };
 
     const resetInlineSidebarStyles = (el: HTMLElement | null) => {
@@ -318,6 +343,7 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
           layer.style.pointerEvents = 'auto';
           layer.dataset.gestureDragging = 'true';
         }
+        if (savedDrawerPanelWidth === null) savedDrawerPanelWidth = panel.style.width;
         panel.style.width = `${width}px`;
         panel.style.transition = 'none';
         panel.style.willChange = 'transform';
@@ -393,6 +419,7 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
           layer.dataset.open = 'true';
           layer.dataset.gestureDragging = 'true';
         }
+        if (savedRightRevealPanelWidth === null) savedRightRevealPanelWidth = panel.style.width;
         panel.style.width = `${width}px`;
         panel.style.transition = 'none';
         panel.style.willChange = 'transform';
@@ -464,14 +491,14 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
       const relY = touch.clientY - rect.top;
       const insets = readElementSafeAreaInsets(shell);
 
-      // 1. Left edge pull-in when left sidebar is collapsed
+      // 1. Left edge pull-in when left sidebar is collapsed. Always restores the inline sidebar:
+      // in `tablet-compact` `openLeftInline` closes the right workbench (mutually exclusive
+      // side columns) instead of stacking a dimmed slide-over drawer on top of it.
       if (
         st.sidebarCollapsed &&
         isPointInLeftEdgeHotZone(relX, relY, viewportHeight, insets)
       ) {
-        return st.mode === 'tablet-compact' && st.rightWorkbenchOpen
-          ? 'left-drawer-open'
-          : 'left-inline-open';
+        return 'left-inline-open';
       }
 
       // 2. Swipe left inside open inline left sidebar to collapse
@@ -521,6 +548,28 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
       return dx < 0;
     };
 
+    const onDetachedTargetEnd = (e: Event) => {
+      // Only needed when the target left the shell (otherwise the shell listener handles it).
+      if (e.target instanceof Node && shell.contains(e.target)) return;
+      if (phase === 'idle') return;
+      finishGesture(e.type === 'touchcancel');
+    };
+
+    function unwatchDetachedEnd(): void {
+      if (!detachedEndTarget) return;
+      detachedEndTarget.removeEventListener('touchend', onDetachedTargetEnd);
+      detachedEndTarget.removeEventListener('touchcancel', onDetachedTargetEnd);
+      detachedEndTarget = null;
+    }
+
+    const watchDetachedEnd = (target: EventTarget | null) => {
+      unwatchDetachedEnd();
+      if (!target || target === shell) return;
+      detachedEndTarget = target;
+      target.addEventListener('touchend', onDetachedTargetEnd, { passive: true });
+      target.addEventListener('touchcancel', onDetachedTargetEnd, { passive: true });
+    };
+
     const finishGesture = (cancelled: boolean) => {
       frameCoalescer.flush();
       const wasDragging = phase === 'dragging';
@@ -534,6 +583,7 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
       candidate = null;
       activeTouchId = null;
       startTarget = null;
+      unwatchDetachedEnd();
       activeInlineSidebarEl = null;
       activeWorkbenchEl = null;
       lastDragDx = 0;
@@ -584,12 +634,12 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
 
       const finalizeCommit = () => {
         if (kind === 'left-drawer-open') {
-          resetDrawerInlineStyles();
+          resetDrawerInlineStyles(commit);
           if (commit) st.openLeftDrawer();
           return;
         }
         if (kind === 'left-drawer-close') {
-          resetDrawerInlineStyles();
+          resetDrawerInlineStyles(!commit);
           if (commit) st.closeLeftDrawer();
           return;
         }
@@ -728,6 +778,13 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
         return;
       }
 
+      // A fresh single-finger touchstart while still `pending`/`dragging` means the previous
+      // touch never delivered touchend/touchcancel (system edge gesture, app switch, detached
+      // target). Roll it back first so its half-dragged overlay cannot stay stuck on screen.
+      if (phase === 'pending' || phase === 'dragging') {
+        finishGesture(true);
+      }
+
       // If a previous settle animation is still running, finish it cleanly before starting a new gesture —
       // EXCEPT when the user is tapping inside the settling left drawer panel: snapping the drawer off-screen
       // on touchstart would move the tapped sidebar item before touchend/click fires and drop the first tap.
@@ -760,7 +817,7 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
           const flushDrawerReset = () => {
             deferredDrawerResetHandle = null;
             if (phase !== 'dragging') {
-              resetDrawerInlineStyles();
+              resetDrawerInlineStyles(true);
             }
           };
           if (typeof requestAnimationFrame === 'function') {
@@ -818,6 +875,7 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
 
       tracker.reset(startX, startY, eventTimeMs(e));
       phase = 'pending';
+      watchDetachedEnd(e.target);
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -885,20 +943,45 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
       finishGesture(true);
     };
 
+    // Fallback reset when the app loses focus or goes to background mid-gesture: iPadOS may
+    // never deliver touchend/touchcancel then. Roll back any in-flight drag and settle any
+    // pending animation immediately so nothing stays stuck in `dragging`/animating.
+    const abortForLifecycle = () => {
+      if (phase === 'pending' || phase === 'dragging') {
+        finishGesture(true);
+      } else {
+        phase = 'idle';
+        unwatchDetachedEnd();
+      }
+      if (settleTimer !== null || settlePendingCommit !== null) {
+        clearSettleTimer(true);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') abortForLifecycle();
+    };
+
     shell.addEventListener('touchstart', onTouchStart, { passive: true });
     shell.addEventListener('touchmove', onTouchMove, { passive: false });
     shell.addEventListener('touchend', onTouchEnd, { passive: true });
     shell.addEventListener('touchcancel', onTouchCancel, { passive: true });
+    window.addEventListener('blur', abortForLifecycle);
+    window.addEventListener('pagehide', abortForLifecycle);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       frameCoalescer.cancel();
       clearSettleTimer(false);
+      unwatchDetachedEnd();
       unlockSelection();
       resetAllInlineStyles();
       shell.removeEventListener('touchstart', onTouchStart);
       shell.removeEventListener('touchmove', onTouchMove);
       shell.removeEventListener('touchend', onTouchEnd);
       shell.removeEventListener('touchcancel', onTouchCancel);
+      window.removeEventListener('blur', abortForLifecycle);
+      window.removeEventListener('pagehide', abortForLifecycle);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [
     enabled,

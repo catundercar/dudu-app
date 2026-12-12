@@ -11,6 +11,7 @@ import {
   resolveSidebarWidth,
   resolveSplitLayout,
   saveStoredSidebarWidth,
+  shouldCloseRightWorkbenchOnLeftOpen,
   SIDEBAR_MAX_WIDTH,
   SIDEBAR_MIN_WIDTH,
   SIDEBAR_WIDTH_STORAGE_KEY,
@@ -226,22 +227,44 @@ describe('adaptiveLayout domain rules', () => {
       expect(withRightClosed.sidebarAutoCollapsedByRight).toBe(false);
     });
 
-    it('opens slide-over drawer on sidebar toggle while right workbench is open in tablet-compact', () => {
+    it('expands the inline sidebar (never a stacked drawer) on toggle while right workbench is open in tablet-compact', () => {
       const collapsedByRight = reconcileAdaptiveSidebar(initialOpen, {
         mode: 'tablet-compact',
         rightWorkbenchOpen: true,
       });
-      const drawerOpened = toggleAdaptiveSidebar(collapsedByRight, {
+      expect(
+        shouldCloseRightWorkbenchOnLeftOpen({ mode: 'tablet-compact', rightWorkbenchOpen: true }),
+      ).toBe(true);
+      const expanded = toggleAdaptiveSidebar(collapsedByRight, {
         mode: 'tablet-compact',
         rightWorkbenchOpen: true,
       });
-      expect(drawerOpened.sidebarCollapsed).toBe(true);
-      expect(drawerOpened.sidebarDrawerOpen).toBe(true);
-      expect(drawerOpened.sidebarAutoCollapsedByRight).toBe(true);
+      expect(expanded.sidebarCollapsed).toBe(false);
+      expect(expanded.sidebarDrawerOpen).toBe(false);
+      expect(expanded.sidebarAutoCollapsedByRight).toBe(false);
 
-      const dismissed = dismissAdaptiveSidebarDrawer(drawerOpened);
-      expect(dismissed.sidebarDrawerOpen).toBe(false);
-      expect(dismissed.sidebarCollapsed).toBe(true);
+      // Caller closes the right workbench in the same batch -> reconcile keeps the sidebar open
+      const settled = reconcileAdaptiveSidebar(expanded, {
+        mode: 'tablet-compact',
+        rightWorkbenchOpen: false,
+      });
+      expect(settled).toEqual(expanded);
+
+      // A leftover drawer (e.g. from an older state) is dismissed by the toggle as well
+      const withStaleDrawer = { ...collapsedByRight, sidebarDrawerOpen: true };
+      expect(
+        toggleAdaptiveSidebar(withStaleDrawer, { mode: 'tablet-compact', rightWorkbenchOpen: true })
+          .sidebarDrawerOpen,
+      ).toBe(false);
+      expect(dismissAdaptiveSidebarDrawer(withStaleDrawer).sidebarDrawerOpen).toBe(false);
+
+      // Wide/desktop keep 3 columns: no forced close of the right workbench
+      expect(
+        shouldCloseRightWorkbenchOnLeftOpen({ mode: 'tablet-wide', rightWorkbenchOpen: true }),
+      ).toBe(false);
+      expect(
+        shouldCloseRightWorkbenchOnLeftOpen({ mode: 'tablet-compact', rightWorkbenchOpen: false }),
+      ).toBe(false);
     });
 
     it('allows 3 columns in tablet-wide and restores auto-collapsed sidebar when widening', () => {

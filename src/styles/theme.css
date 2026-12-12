@@ -238,6 +238,42 @@ pre,
   will-change: transform;
 }
 
+/*
+ * Resting open/closed visuals of the touch drawer overlays live here (keyed on `data-open`),
+ * not in React inline styles: gesture code drives inline transform/opacity/pointer-events
+ * while dragging and clears them afterwards, which must fall back to the correct state
+ * instead of leaving an invisible (or visible) full-screen layer that swallows taps.
+ */
+.dudu-adaptive-drawer-layer[data-open='false'] {
+  pointer-events: none;
+}
+
+.dudu-adaptive-drawer-layer[data-open='true'] {
+  pointer-events: auto;
+}
+
+.dudu-adaptive-drawer-layer[data-open='false'] > .dudu-adaptive-drawer-scrim {
+  opacity: 0;
+}
+
+.dudu-adaptive-drawer-layer[data-open='true'] > .dudu-adaptive-drawer-scrim {
+  opacity: 1;
+}
+
+.dudu-adaptive-drawer-layer[data-open='false'] > .dudu-adaptive-drawer-panel {
+  transform: translate3d(-104%, 0, 0);
+  box-shadow: none;
+}
+
+.dudu-adaptive-drawer-layer[data-open='true'] > .dudu-adaptive-drawer-panel {
+  transform: translate3d(0, 0, 0);
+  box-shadow: var(--shadow-float);
+}
+
+.dudu-adaptive-drawer-layer > .dudu-adaptive-right-reveal-panel {
+  transform: translate3d(104%, 0, 0);
+}
+
 /* Suppress accidental text selection across selectable prose while an interactive sidebar swipe is active */
 [data-sidebar-gesture-active],
 [data-sidebar-gesture-active] *,

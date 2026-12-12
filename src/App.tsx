@@ -5,6 +5,7 @@ import {
   openWorkbenchToolTab,
   resolvePanelMode,
   resolveSplitLayout,
+  shouldCloseRightWorkbenchOnLeftOpen,
   toggleSidePanel,
 } from './domain';
 import { cleanTextPaste } from './domain/textPaste';
@@ -218,7 +219,6 @@ function WorkspaceShell() {
   const rightRevealPanelRef = useRef<HTMLDivElement | null>(null);
 
   const openLeftDrawer = useCallback(() => setSidebarDrawerOpen(true), [setSidebarDrawerOpen]);
-  const openLeftInline = useCallback(() => setSidebarCollapsed(false), [setSidebarCollapsed]);
   const closeLeftInline = useCallback(() => setSidebarCollapsed(true), [setSidebarCollapsed]);
 
   const openRightWorkbench = useCallback(() => {
@@ -236,6 +236,20 @@ function WorkspaceShell() {
     if (!canOpenRightWorkbench) return;
     dispatchSidePanel(closeSidePanel);
   }, [canOpenRightWorkbench, dispatchSidePanel]);
+
+  // Left and right side columns are mutually exclusive in `tablet-compact`: pulling the left
+  // sidebar in closes the right workbench (mirror of the right side auto-collapsing the left).
+  const openLeftInline = useCallback(() => {
+    if (
+      shouldCloseRightWorkbenchOnLeftOpen({
+        mode: adaptiveLayout.mode,
+        rightWorkbenchOpen,
+      })
+    ) {
+      closeRightWorkbench();
+    }
+    setSidebarCollapsed(false);
+  }, [adaptiveLayout.mode, closeRightWorkbench, rightWorkbenchOpen, setSidebarCollapsed]);
 
   const targetRightPanelWidth = useMemo(() => {
     if (!canOpenRightWorkbench) return 360;
@@ -533,7 +547,6 @@ function WorkspaceShell() {
             left: 0,
             right: 0,
             zIndex: 48,
-            pointerEvents: sidebarDrawerOpen ? 'auto' : 'none',
             overflow: 'hidden',
           }}
         >
@@ -550,7 +563,6 @@ function WorkspaceShell() {
               position: 'absolute',
               inset: 0,
               backgroundColor: 'var(--scrim-soft)',
-              opacity: sidebarDrawerOpen ? 1 : 0,
             }}
           />
           <div
@@ -569,8 +581,6 @@ function WorkspaceShell() {
                 : 'var(--mobile-safe-bottom, env(safe-area-inset-bottom, 0px))',
               paddingLeft: 'env(safe-area-inset-left, 0px)',
               backgroundColor: 'var(--chrome)',
-              boxShadow: sidebarDrawerOpen ? 'var(--shadow-float)' : 'none',
-              transform: sidebarDrawerOpen ? 'translate3d(0, 0, 0)' : 'translate3d(-104%, 0, 0)',
               display: 'flex',
             }}
           >
@@ -593,7 +603,6 @@ function WorkspaceShell() {
             left: 0,
             right: 0,
             zIndex: 47,
-            pointerEvents: 'none',
             overflow: 'hidden',
           }}
         >
@@ -605,7 +614,6 @@ function WorkspaceShell() {
               position: 'absolute',
               inset: 0,
               backgroundColor: 'var(--scrim-soft)',
-              opacity: 0,
             }}
           />
           <div
@@ -625,7 +633,6 @@ function WorkspaceShell() {
               paddingRight: 'env(safe-area-inset-right, 0px)',
               backgroundColor: 'var(--background)',
               borderLeft: '1px solid var(--border)',
-              transform: 'translate3d(104%, 0, 0)',
               display: 'flex',
               flexDirection: 'column',
             }}

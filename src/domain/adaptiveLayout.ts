@@ -286,10 +286,26 @@ export function reconcileAdaptiveSidebar(
 }
 
 /**
+ * Whether opening the left sidebar must close the right workbench first.
+ *
+ * `tablet-compact` cannot fit sidebar + conversation + workbench side by side, so the two
+ * side columns are mutually exclusive there: opening the right one auto-collapses the left
+ * (see `reconcileAdaptiveSidebar`) and opening the left one closes the right. This replaces
+ * the old slide-over drawer that dimmed the still-open workbench underneath.
+ */
+export function shouldCloseRightWorkbenchOnLeftOpen(ctx: {
+  mode: AdaptiveLayoutMode;
+  rightWorkbenchOpen: boolean;
+}): boolean {
+  return ctx.mode === 'tablet-compact' && ctx.rightWorkbenchOpen;
+}
+
+/**
  * Handles tapping the left sidebar toggle button (`PanelLeft` / `⌘B` / collapse icon).
  *
- * - In `tablet-compact` while the right workbench is open: toggles the temporary slide-over
- *   left navigation drawer without disturbing or crushing the central conversation + right workbench.
+ * - In `tablet-compact` while the right workbench is open: expands the inline left sidebar
+ *   (the caller closes the right workbench, see `shouldCloseRightWorkbenchOnLeftOpen`) and
+ *   dismisses any leftover slide-over drawer.
  * - Otherwise: toggles the inline left sidebar and clears auto-collapse tracking.
  */
 export function toggleAdaptiveSidebar(
@@ -299,11 +315,11 @@ export function toggleAdaptiveSidebar(
     rightWorkbenchOpen: boolean;
   },
 ): AdaptiveSidebarCoordinationState {
-  if (ctx.mode === 'tablet-compact' && ctx.rightWorkbenchOpen) {
+  if (shouldCloseRightWorkbenchOnLeftOpen(ctx)) {
     return {
-      sidebarCollapsed: true,
-      sidebarDrawerOpen: !prev.sidebarDrawerOpen,
-      sidebarAutoCollapsedByRight: prev.sidebarAutoCollapsedByRight,
+      sidebarCollapsed: false,
+      sidebarDrawerOpen: false,
+      sidebarAutoCollapsedByRight: false,
     };
   }
 

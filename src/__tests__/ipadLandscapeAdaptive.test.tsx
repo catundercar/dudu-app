@@ -262,7 +262,7 @@ describe('iPad landscape adaptive shell integration', () => {
     expect(container!.querySelector('[data-testid="workspace-shell"]')).toBeNull();
   });
 
-  it('renders iPad mini landscape (1133x744) with compact sidebar, auto-collapses on right workbench open, and opens slide-over drawer on demand', async () => {
+  it('renders iPad mini landscape (1133x744) with compact sidebar, auto-collapses on right workbench open, and keeps left/right side columns mutually exclusive', async () => {
     setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', 5);
     setViewport(1133, 744);
 
@@ -297,7 +297,9 @@ describe('iPad landscape adaptive shell integration', () => {
     const splitAside = container!.querySelector<HTMLElement>('[data-testid="split-workbench-aside"]');
     expect(splitAside?.dataset.panelOpen).toBe('true');
 
-    // Tap left expand button while right workbench is open -> opens slide-over drawer without closing workbench
+    // Tap left expand button while right workbench is open -> left and right are mutually
+    // exclusive in tablet-compact: the right workbench closes and the inline sidebar returns.
+    // No slide-over drawer + scrim is stacked over the still-open workbench.
     const expandLeftBtn = container!.querySelector<HTMLButtonElement>(
       '[data-testid="project-expand-sidebar-btn"]',
     );
@@ -308,29 +310,23 @@ describe('iPad landscape adaptive shell integration', () => {
     await flush();
 
     const drawer = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer"]');
-    expect(drawer?.dataset.open).toBe('true');
-    expect(splitAside?.dataset.panelOpen).toBe('true');
+    expect(drawer?.dataset.open).toBe('false');
+    expect(splitAside?.dataset.panelOpen).toBe('false');
+    expect(inlineSidebar!.dataset.sidebarCollapsed).toBe('false');
+    expect(inlineSidebar!.dataset.sidebarWidth).toBe('236');
 
-    // Tap scrim -> dismisses slide-over drawer smoothly
-    const scrim = container!.querySelector<HTMLElement>('[data-testid="adaptive-sidebar-drawer-scrim"]');
+    // Reopening the right workbench collapses the left again (symmetric exclusion)
     await act(async () => {
-      scrim!.click();
+      container!
+        .querySelector<HTMLButtonElement>('[data-testid="project-workbench-toggle-btn"]')!
+        .click();
     });
     await flush();
+    expect(
+      container!.querySelector<HTMLElement>('[data-testid="split-workbench-aside"]')?.dataset.panelOpen,
+    ).toBe('true');
+    expect(inlineSidebar!.dataset.sidebarCollapsed).toBe('true');
     expect(drawer?.dataset.open).toBe('false');
-
-    // Close right workbench -> auto-collapsed inline left sidebar restores cleanly!
-    const closeWbBtn = container!.querySelector<HTMLButtonElement>(
-      'button[title*="隐藏"], button[title*="Hide"]',
-    );
-    if (closeWbBtn) {
-      await act(async () => {
-        closeWbBtn.click();
-      });
-      await flush();
-      expect(inlineSidebar!.dataset.sidebarCollapsed).toBe('false');
-      expect(inlineSidebar!.dataset.sidebarWidth).toBe('236');
-    }
   });
 
   it('supports 3-pane coexistence and touch pointer drag resizing on iPad Pro landscape (1366x1024)', async () => {
