@@ -45,6 +45,7 @@ import {
   fileName,
   foldReviews,
   hasUnreadPmReply,
+  latestPmReplyText,
   type Lang,
   machineClockOffsetMs,
   makePmUnreadScopeKey,
@@ -824,13 +825,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
   const observedLatestReplyRef = useRef<Record<string, PmReplyCursor>>({});
 
+  // A desktop window covered by another app stays "visible"; only real focus
+  // means the user can see a new reply. Mobile keeps the visibility signal.
+  const [docFocused, setDocFocused] = useState<boolean>(() =>
+    typeof document === 'undefined' ? true : document.hasFocus(),
+  );
+
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const syncVisibility = () => {
       setDocVisible(document.visibilityState !== 'hidden');
+      setDocFocused(document.hasFocus());
     };
+    const syncFocus = () => setDocFocused(document.hasFocus());
+    const onBlur = () => setDocFocused(false);
     document.addEventListener('visibilitychange', syncVisibility);
-    return () => document.removeEventListener('visibilitychange', syncVisibility);
+    window.addEventListener('focus', syncFocus);
+    window.addEventListener('blur', onBlur);
+    syncFocus();
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibility);
+      window.removeEventListener('focus', syncFocus);
+      window.removeEventListener('blur', onBlur);
+    };
   }, []);
 
   const setConversationSurfaceSuppressed = useCallback((owner: string, suppressed: boolean) => {
@@ -867,7 +884,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   latestReplyCursorByProjectRef.current = latestReplyCursorByProject;
 
   const isForegroundVisible =
-    docVisible && (typeof document === 'undefined' || document.visibilityState !== 'hidden');
+    docVisible &&
+    (typeof document === 'undefined' || document.visibilityState !== 'hidden') &&
+    (isMobilePlatform || docFocused);
   const activeViewingProjectKey =
     isForegroundVisible &&
     conversationSuppressors.size === 0 &&
@@ -963,6 +982,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     pmReadCursors,
     latestReplyCursorByProject,
   ]);
+
+  // Desktop notification for a new PM reply while the window has no focus.
+  // The baseline is taken only once the first full fetch (local + remote) has
+  // landed, so cold-start snapshots and replies from before launch never fire;
+  // a project first seen later is baselined silently too. Each reply cursor
+  // fires at most once, and only while it is still unread.
+  const notifiedReplyCursorsRef = useRef<Record<string, PmReplyCursor> | null>(null);
+  useEffect(() => {
+    if (!projectsLoaded) {
+      notifiedReplyCursorsRef.current = null;
+      return;
+    }
+    const firstPass = notifiedReplyCursorsRef.current === null;
+    const notified: Record<string, PmReplyCursor> = notifiedReplyCursorsRef.current ?? {};
+    notifiedReplyCursorsRef.current = notified;
+    const isUnfocused = typeof document !== 'undefined' && !document.hasFocus();
+
+    for (const pm of mergedState.pms) {
+      if (!pm?.name) continue;
+      const scopeKey = makePmUnreadScopeKey(activeHostId, pm.name);
+      if (!scopeKey) continue;
+      const latest = latestReplyCursorByProject[pm.name] ?? EMPTY_PM_REPLY_CURSOR;
+      const prev = notified[scopeKey];
+      notified[scopeKey] = prev ? mergePmReplyCursors(prev, latest) : latest;
+      if (firstPass || !prev || pm.archived) continue;
+      if (!hasUnreadPmReply(latest, prev)) continue;
+      if (!isUnfocused) continue;
+      if (!hasUnreadPmReply(latest, pmReadCursors[scopeKey])) continue;
+
+      const proj = projectDisplayName(pm) || pm.name;
+      const offsetMs = machineClockOffsetMs(mergedState, pm.machine);
+      const text = latestPmReplyText(mergedState.events, pm.name, offsetMs);
+      const body = text
+        ? text.slice(0, 140)
+        : lang === 'zh'
+          ? 'PM 有新回复'
+          : 'New reply from PM';
+      void tauriBridge.sendNotification(`${proj} · PM`, body, { project: pm.name });
+    }
+  }, [projectsLoaded, mergedState, activeHostId, latestReplyCursorByProject, pmReadCursors, lang]);
 
   const activeQuickSession = useMemo(() => {
     if (!activeQuickId) return null;

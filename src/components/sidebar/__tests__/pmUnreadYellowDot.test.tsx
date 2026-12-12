@@ -92,6 +92,9 @@ describe('PM unread yellow dot — domain cursors, Desktop Sidebar & Mobile Home
       configurable: true,
       value: 'visible',
     });
+    // These scenarios model a user looking at the app: visible and focused.
+    // Desktop auto-read needs real focus (jsdom reports none by default).
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     resetMobileHostAdapterStore();
     container = document.createElement('div');
     document.body.appendChild(container);

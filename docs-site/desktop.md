@@ -79,7 +79,7 @@ The advisor is a cross-model, read-only advisor for architecture, security and r
 
 dudu adds a tray (menu bar) icon. Its menu shows the gateway status, the number of connected clients, the threads waiting for you (click one to jump to it), and items to open the window, open the gateway settings, copy the gateway address, refresh, and quit. The tray menu is currently in Chinese only.
 
-On macOS, when a new question is waiting for you and the dudu window is not focused, dudu shows a system notification ("*project* · Waiting for you"). Clicking it opens the thread. macOS asks for permission the first time. Desktop notifications are not implemented on Windows yet. To get alerts on your phone instead, see [Notifications](./notifications).
+On macOS, when the dudu window is not focused, dudu shows a system notification for a new question waiting for you ("*project* · Waiting for you") and for a new PM reply ("*project* · PM"), on this computer or a remote machine. Replies that were already there when dudu started do not notify. Clicking a notification opens the project or thread. A project with an unread PM reply keeps its dot until you look at it with the dudu window focused; a window that is only visible behind another app does not count. macOS asks for permission the first time. Desktop notifications are not implemented on Windows yet. To get alerts on your phone instead, see [Notifications](./notifications).
 
 ## Language and theme
 

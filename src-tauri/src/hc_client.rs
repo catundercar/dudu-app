@@ -1756,6 +1756,46 @@ pub async fn pm_remote_states_core(core: &HostCore) -> Result<HashMap<String, Va
     core.until_shutdown(poll_remote_states(core)).await
 }
 
+/// States from the shared remote cache when it was written within `max_age_ms`
+/// of `now_ms`. A legacy cache has no write time and never counts as recent.
+fn recent_remote_cache_states(
+    dir: &Path,
+    now_ms: u64,
+    max_age_ms: u64,
+) -> Option<HashMap<String, Value>> {
+    let cache = read_remote_cache(dir).ok()?;
+    // A write time ahead of this clock by more than a minute is not trusted.
+    if cache.at == 0 || cache.at > now_ms.saturating_add(60_000) {
+        return None;
+    }
+    if now_ms.saturating_sub(cache.at) > max_age_ms {
+        return None;
+    }
+    Some(cache.states)
+}
+
+/// Remote PM states for a background reader: reuse the cache another poller
+/// (the app polls every 15s) wrote recently, and only run `hc` remote exec on
+/// every machine when that cache is older than `max_age_ms`.
+pub async fn pm_remote_states_recent_core(
+    core: &HostCore,
+    max_age_ms: u64,
+) -> Result<HashMap<String, Value>, String> {
+    let dir = core.get_env().await.ledger_home.join("cache");
+    let now_ms = crate::gateway::pairing::now_epoch_ms();
+    let cached = tokio::task::spawn_blocking(move || {
+        recent_remote_cache_states(&dir, now_ms, max_age_ms)
+    })
+    .await
+    .ok()
+    .flatten();
+    if let Some(mut states) = cached {
+        validate_remote_identities(&mut states, &mut HashMap::new());
+        return Ok(states);
+    }
+    pm_remote_states_core(core).await
+}
+
 async fn poll_remote_states(core: &HostCore) -> Result<HashMap<String, Value>, String> {
     let env = core.get_env().await;
     let dir = env.ledger_home.join("cache");
@@ -2148,6 +2188,34 @@ pub async fn open_external_terminal(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_recent_remote_cache_is_reused_only_while_fresh() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let now = 1_700_000_000_000u64;
+        assert!(recent_remote_cache_states(dir, now, 45_000).is_none());
+
+        let write = |at: u64| {
+            let envelope = json!({"contract_version": 1, "at": at, "states": {"devbox": {"pms": [], "tasks": [], "events": []}}});
+            std::fs::write(dir.join(APP_REMOTE_STATES), envelope.to_string()).unwrap();
+        };
+        write(now - 10_000);
+        let states = recent_remote_cache_states(dir, now, 45_000).unwrap();
+        assert!(states.contains_key("devbox"));
+
+        write(now - 46_000);
+        assert!(recent_remote_cache_states(dir, now, 45_000).is_none());
+
+        // A write time far ahead of this clock is not trusted.
+        write(now + 120_000);
+        assert!(recent_remote_cache_states(dir, now, 45_000).is_none());
+
+        // A legacy bare map has no write time: always poll.
+        std::fs::remove_file(dir.join(APP_REMOTE_STATES)).unwrap();
+        std::fs::write(dir.join("remote-states.json"), json!({"devbox": {"pms": []}}).to_string()).unwrap();
+        assert!(recent_remote_cache_states(dir, now, 45_000).is_none());
+    }
 
     #[test]
     fn remote_build_warnings_identify_peer_and_distinguish_drift_from_invalid_data() {

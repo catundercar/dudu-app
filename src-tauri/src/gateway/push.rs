@@ -11,7 +11,7 @@ use crate::event_bus::{spawn_bg, GatewayEvent};
 pub use crate::gateway::activity::DesktopFocusTracker;
 use crate::gateway::config::GatewayStore;
 use crate::gateway::pairing::{now_epoch_ms, sha256_hex, url_encode};
-use crate::hc_client::hc_terminals_core;
+use crate::hc_client::{hc_terminals_core, pm_remote_states_recent_core};
 use crate::host_core::HostCore;
 use crate::pmlib_bridge::pm_state_core;
 use crate::types::HcTerminal;
@@ -1248,6 +1248,12 @@ impl PushEngine {
             .focus
             .should_suppress(config.quiet_when_focused_secs, now_ms)
         {
+            // A reply that arrived while the user was at the desktop has been
+            // seen there; pushing it to the phone once they walk away is noise.
+            // A blocked task still waits for an answer, so it stays pending.
+            if notif.kind == "pm_reply" {
+                self.mark_baseline_seen(std::slice::from_ref(notif));
+            }
             return Ok(PushDispatchOutcome::SuppressedByFocus);
         }
 
@@ -1315,12 +1321,148 @@ impl PushEngine {
     }
 }
 
-/// Spawn the background push monitor watching `EventBus` for ledger & terminal updates.
+/// How often the monitor samples PM state on remote machines. Remote ledgers
+/// raise no local events, so they are polled.
+const REMOTE_PUSH_POLL_SECS: u64 = 30;
+/// A remote-state cache younger than this is reused instead of running `hc`
+/// remote exec again. While the app is open it refreshes the cache every 15s
+/// (a slow peer can take up to 25s), so the poller adds no SSH load then.
+const REMOTE_PUSH_CACHE_MAX_AGE_MS: u64 = 45_000;
+
+pub fn build_remote_deep_link(project_slug: &str, machine: &str, thread_id: Option<&str>) -> String {
+    let mut link = format!(
+        "dudu://p/{}?machine={}",
+        url_encode(project_slug.trim()),
+        url_encode(machine.trim())
+    );
+    if let Some(tid) = thread_id.map(str::trim).filter(|t| !t.is_empty()) {
+        link.push_str("&thread=");
+        link.push_str(&url_encode(tid));
+    }
+    link
+}
+
+/// Push candidates from one remote machine's PM state: blocked tasks and PM
+/// replies. Dedup key, project and thread are qualified by machine, so a remote
+/// project never shares a key with a local project of the same name.
+/// PM-terminal dialogs and Quick sessions are left to the local candidates,
+/// which see the live terminals of every connected machine.
+pub fn extract_remote_push_candidates(
+    machine: &str,
+    pm_state: &Value,
+    config: &PushConfig,
+    include_replies: bool,
+) -> Vec<PushNotification> {
+    let machine = machine.trim();
+    if machine.is_empty() {
+        return Vec::new();
+    }
+    extract_push_candidates(Some(pm_state), &[], config, include_replies)
+        .into_iter()
+        .filter(|c| c.kind == "task_blocked" || c.kind == "pm_reply")
+        .map(|c| {
+            let deep_link = build_remote_deep_link(&c.project, machine, c.thread_id.as_deref());
+            PushNotification {
+                dedup_key: format!("remote:{}:{}", machine, c.dedup_key),
+                title: format!("{} · {}", machine, c.title),
+                project: format!("{}/{}", machine, c.project),
+                thread_id: c.thread_id.map(|t| format!("{}/{}", machine, t)),
+                deep_link,
+                ..c
+            }
+        })
+        .collect()
+}
+
+/// Remembers which remote machines have had their existing items recorded as
+/// seen. The first sample from a machine is a baseline: what is already in its
+/// ledger was never news to this monitor, and must not flood the phone.
+#[derive(Default)]
+pub struct RemotePushTracker {
+    baselined: HashSet<String>,
+}
+
+pub struct RemotePushPlan {
+    pub baseline: Vec<PushNotification>,
+    pub dispatch: Vec<PushNotification>,
+}
+
+impl RemotePushTracker {
+    pub fn plan(
+        &mut self,
+        states: &std::collections::HashMap<String, Value>,
+        config: &PushConfig,
+    ) -> RemotePushPlan {
+        let mut plan = RemotePushPlan {
+            baseline: Vec::new(),
+            dispatch: Vec::new(),
+        };
+        let mut machines: Vec<&String> = states.keys().collect();
+        machines.sort();
+        for machine in machines {
+            let state = &states[machine];
+            if self.baselined.insert(machine.clone()) {
+                // Seed with every kind, so enabling a kind later does not replay history.
+                let seed_cfg = PushConfig {
+                    enabled: true,
+                    notify_blocked: true,
+                    notify_pm_reply: true,
+                    ..config.clone()
+                };
+                plan.baseline
+                    .extend(extract_remote_push_candidates(machine, state, &seed_cfg, true));
+            } else {
+                plan.dispatch.extend(extract_remote_push_candidates(
+                    machine,
+                    state,
+                    config,
+                    config.notify_pm_reply,
+                ));
+            }
+        }
+        plan
+    }
+}
+
+fn spawn_remote_push_poller(
+    core: Arc<HostCore>,
+    push_engine: Arc<PushEngine>,
+    mut shutdown_rx: watch::Receiver<bool>,
+) {
+    spawn_bg(async move {
+        let mut tracker = RemotePushTracker::default();
+        let mut tick = tokio::time::interval(Duration::from_secs(REMOTE_PUSH_POLL_SECS));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = shutdown_rx.changed() => break,
+                _ = tick.tick() => {}
+            }
+            let cfg = push_engine.load_config();
+            if !cfg.enabled || !(cfg.notify_blocked || cfg.notify_pm_reply) {
+                continue;
+            }
+            let Ok(states) = pm_remote_states_recent_core(&core, REMOTE_PUSH_CACHE_MAX_AGE_MS).await else {
+                continue;
+            };
+            let plan = tracker.plan(&states, &cfg);
+            push_engine.mark_baseline_seen(&plan.baseline);
+            let now_ms = now_epoch_ms();
+            for cand in &plan.dispatch {
+                let _ = push_engine.dispatch_candidate_at(&cfg, cand, now_ms).await;
+            }
+        }
+    });
+}
+
+/// Spawn the background push monitor watching `EventBus` for ledger & terminal updates,
+/// plus a poller for PM state on remote machines.
 pub fn spawn_push_monitor(
     core: Arc<HostCore>,
     push_engine: Arc<PushEngine>,
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
+    spawn_remote_push_poller(core.clone(), push_engine.clone(), shutdown_rx.clone());
     spawn_bg(async move {
         let mut rx = core.event_bus.subscribe();
         let mut baseline_seeded = push_engine.store.push_seen_path().is_file();
@@ -1932,5 +2074,244 @@ mod tests {
         assert_eq!(cands[1].thread_id.as_deref(), Some("q-20260101-live"));
         assert_eq!(cands[1].body, "Choose target environment");
         assert_eq!(cands[1].deep_link, "dudu://quick/q-20260101-live");
+    }
+
+    fn remote_pm_state(replies: &[(&str, &str)], blocked: bool) -> Value {
+        let events: Vec<Value> = replies
+            .iter()
+            .map(|(at, text)| json!({"type": "pm", "pm": "pm-alpha", "at": at, "text": text}))
+            .collect();
+        let tasks = if blocked {
+            json!([{"id": "t-1", "pm": "pm-alpha", "title": "Pick a region", "status": "blocked", "answered": false}])
+        } else {
+            json!([])
+        };
+        json!({"pms": [{"name": "pm-alpha"}], "tasks": tasks, "events": events})
+    }
+
+    #[test]
+    fn test_remote_candidates_are_qualified_by_machine_and_never_collide_with_local() {
+        let cfg = PushConfig {
+            enabled: true,
+            notify_pm_reply: true,
+            ..PushConfig::default()
+        };
+        let state = remote_pm_state(&[("2026-12-01T08:00:00Z", "remote build done")], true);
+
+        let local = extract_push_candidates(Some(&state), &[], &cfg, true);
+        let remote = extract_remote_push_candidates("devbox", &state, &cfg, true);
+        let other = extract_remote_push_candidates("buildbox", &state, &cfg, true);
+        assert_eq!(remote.len(), 2);
+
+        let local_keys: HashSet<&str> = local.iter().map(|c| c.dedup_key.as_str()).collect();
+        for c in &remote {
+            assert!(c.dedup_key.starts_with("remote:devbox:"), "{}", c.dedup_key);
+            assert!(!local_keys.contains(c.dedup_key.as_str()));
+            assert!(!other.iter().any(|o| o.dedup_key == c.dedup_key));
+            assert_eq!(c.project, "devbox/pm-alpha");
+            assert!(c.title.starts_with("devbox · "));
+        }
+
+        let task = remote.iter().find(|c| c.kind == "task_blocked").unwrap();
+        assert_eq!(task.thread_id.as_deref(), Some("devbox/t-1"));
+        assert_eq!(task.deep_link, "dudu://p/pm-alpha?machine=devbox&thread=t-1");
+
+        let reply = remote.iter().find(|c| c.kind == "pm_reply").unwrap();
+        assert_eq!(reply.body, "remote build done");
+        assert_eq!(reply.deep_link, "dudu://p/pm-alpha?machine=devbox");
+
+        // Replies stay off unless notify_pm_reply is on.
+        let no_reply_cfg = PushConfig {
+            enabled: true,
+            ..PushConfig::default()
+        };
+        let only_tasks = extract_remote_push_candidates("devbox", &state, &no_reply_cfg, false);
+        assert!(only_tasks.iter().all(|c| c.kind == "task_blocked"));
+        assert!(extract_remote_push_candidates("  ", &state, &cfg, true).is_empty());
+    }
+
+    #[test]
+    fn test_remote_tracker_baselines_first_sample_then_dispatches_only_new_items() {
+        let cfg = PushConfig {
+            enabled: true,
+            notify_pm_reply: true,
+            ..PushConfig::default()
+        };
+        let mut tracker = RemotePushTracker::default();
+
+        let mut states = std::collections::HashMap::new();
+        states.insert(
+            "devbox".to_string(),
+            remote_pm_state(&[("2026-12-01T08:00:00Z", "old reply")], true),
+        );
+        let first = tracker.plan(&states, &cfg);
+        assert_eq!(first.baseline.len(), 2);
+        assert!(first.dispatch.is_empty());
+
+        states.insert(
+            "devbox".to_string(),
+            remote_pm_state(
+                &[
+                    ("2026-12-01T08:00:00Z", "old reply"),
+                    ("2026-12-01T08:05:00Z", "new reply"),
+                ],
+                true,
+            ),
+        );
+        // A machine first seen now is baselined, not dispatched.
+        states.insert(
+            "buildbox".to_string(),
+            remote_pm_state(&[("2026-12-01T07:00:00Z", "history")], false),
+        );
+        let second = tracker.plan(&states, &cfg);
+        assert_eq!(second.baseline.len(), 1);
+        assert_eq!(second.baseline[0].project, "buildbox/pm-alpha");
+
+        let baseline_keys: HashSet<&str> =
+            first.baseline.iter().map(|c| c.dedup_key.as_str()).collect();
+        let fresh: Vec<&PushNotification> = second
+            .dispatch
+            .iter()
+            .filter(|c| !baseline_keys.contains(c.dedup_key.as_str()))
+            .collect();
+        assert_eq!(fresh.len(), 1);
+        assert_eq!(fresh[0].kind, "pm_reply");
+        assert_eq!(fresh[0].body, "new reply");
+    }
+
+    #[tokio::test]
+    async fn test_remote_reply_dispatch_dedups_against_baseline_and_previous_sends() {
+        let received = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let received_clone = received.clone();
+        let app = Router::new().route(
+            "/hook",
+            post(move |Json(payload): Json<Value>| {
+                let store = received_clone.clone();
+                async move {
+                    store.lock().unwrap().push(payload);
+                    Json(json!({ "ok": true }))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let engine = PushEngine::new(
+            GatewayStore::new(tmp.path().join("gw")),
+            Arc::new(DesktopFocusTracker::new()),
+        );
+        let cfg = PushConfig {
+            enabled: true,
+            notify_pm_reply: true,
+            channel: "webhook".to_string(),
+            webhook_url: Some(format!("http://{}/hook", addr)),
+            ..PushConfig::default()
+        };
+        let mut tracker = RemotePushTracker::default();
+        let mut states = std::collections::HashMap::new();
+        states.insert(
+            "devbox".to_string(),
+            remote_pm_state(&[("2026-12-01T08:00:00Z", "old reply")], false),
+        );
+        let plan = tracker.plan(&states, &cfg);
+        engine.mark_baseline_seen(&plan.baseline);
+
+        states.insert(
+            "devbox".to_string(),
+            remote_pm_state(
+                &[
+                    ("2026-12-01T08:00:00Z", "old reply"),
+                    ("2026-12-01T08:05:00Z", "new reply"),
+                ],
+                false,
+            ),
+        );
+        let now = 1_700_000_000_000u64;
+        for _ in 0..2 {
+            let plan = tracker.plan(&states, &cfg);
+            for cand in &plan.dispatch {
+                engine.dispatch_candidate_at(&cfg, cand, now).await.unwrap();
+            }
+        }
+        let got = received.lock().unwrap().clone();
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0]["body"], "new reply");
+        assert_eq!(got[0]["project"], "devbox/pm-alpha");
+    }
+
+    #[tokio::test]
+    async fn test_reply_suppressed_by_focus_is_seen_but_blocked_task_stays_pending() {
+        let received = Arc::new(Mutex::new(Vec::<Value>::new()));
+        let received_clone = received.clone();
+        let app = Router::new().route(
+            "/hook",
+            post(move |Json(payload): Json<Value>| {
+                let store = received_clone.clone();
+                async move {
+                    store.lock().unwrap().push(payload);
+                    Json(json!({ "ok": true }))
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let focus = Arc::new(DesktopFocusTracker::new());
+        let engine = PushEngine::new(GatewayStore::new(tmp.path().join("gw")), focus.clone());
+        let cfg = PushConfig {
+            enabled: true,
+            notify_pm_reply: true,
+            quiet_when_focused_secs: 30,
+            channel: "webhook".to_string(),
+            webhook_url: Some(format!("http://{}/hook", addr)),
+            ..PushConfig::default()
+        };
+        let state = remote_pm_state(&[("2026-12-01T08:05:00Z", "seen at the desk")], true);
+        let cands = extract_remote_push_candidates("devbox", &state, &cfg, true);
+        let reply = cands.iter().find(|c| c.kind == "pm_reply").unwrap();
+        let task = cands.iter().find(|c| c.kind == "task_blocked").unwrap();
+
+        // The user is at the desktop when both arrive.
+        let t0 = 1_700_000_000_000u64;
+        focus.set_focused(true, t0);
+        for c in [reply, task] {
+            assert_eq!(
+                engine.dispatch_candidate_at(&cfg, c, t0 + 1_000).await.unwrap(),
+                PushDispatchOutcome::SuppressedByFocus
+            );
+        }
+
+        // They walk away; the next poll after the quiet period re-offers both.
+        focus.set_focused(false, t0 + 2_000);
+        let later = t0 + 2_000 + 31_000;
+        assert_eq!(
+            engine.dispatch_candidate_at(&cfg, reply, later).await.unwrap(),
+            PushDispatchOutcome::Deduplicated
+        );
+        assert_eq!(
+            engine.dispatch_candidate_at(&cfg, task, later).await.unwrap(),
+            PushDispatchOutcome::Sent
+        );
+        let got = received.lock().unwrap().clone();
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0]["event"], "task_blocked");
+
+        // The seen reply survives a restart of the engine.
+        let reopened = PushEngine::new(
+            GatewayStore::new(tmp.path().join("gw")),
+            Arc::new(DesktopFocusTracker::new()),
+        );
+        assert_eq!(
+            reopened.dispatch_candidate_at(&cfg, reply, later).await.unwrap(),
+            PushDispatchOutcome::Deduplicated
+        );
     }
 }
