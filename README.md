@@ -94,6 +94,10 @@ JAVA_HOME="$HOME/Library/Android/sdk/jdk-21/Contents/Home" \
 npx tauri android build --apk --target aarch64
 ```
 
+## Code Signing
+
+Free code signing provided by SignPath.io, certificate by SignPath Foundation. Signing for Windows builds through this program is planned. macOS builds are already signed with a Developer ID and notarized by Apple. See [CODE_SIGNING.md](CODE_SIGNING.md) for the signing policy, team roles and release process.
+
 ## Security
 
 See [SECURITY.md](SECURITY.md) for the gateway's network model and how to report vulnerabilities.
