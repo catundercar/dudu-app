@@ -169,6 +169,20 @@ describe('terminal refs', () => {
       expect(resolve({ machine: '', pane: 'tzzz' })).toBeNull();
     });
 
+    it('keeps the PM terminal as the PM even when PM-run tasks recorded the PM pane', () => {
+      const pms: PmRecord[] = [
+        { name: 'pm-demo', slug: 'demo', project: 'demo', repo: '/tmp/demo', status: 'idle', pane: 'hc:t2tr' },
+      ];
+      const tasks = [
+        task('proposal-a', 878, { title: 'PM proposal A', pane: 'hc:t2tr', status: 'proposed' }),
+        task('proposal-b', 879, { title: 'PM proposal B', terminal: 't2tr', status: 'proposed' }),
+        task('worker', 880, { pane: 'hc:t3b6' }),
+      ];
+      const resolve = createTerminalRefResolver({ pms, tasks });
+      expect(resolve({ machine: '', pane: 't2tr' })).toMatchObject({ kind: 'pm', pmKey: 'pm-demo' });
+      expect(resolve({ machine: '', pane: 't3b6' })).toMatchObject({ kind: 'task', taskId: 'worker' });
+    });
+
     it('skips archived quick sessions', () => {
       const archived = {
         id: 'q-old',

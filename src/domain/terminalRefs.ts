@@ -90,7 +90,7 @@ function isClosed(tk: TaskRecord): boolean {
 
 /**
  * Builds a resolver that maps a terminal reference to the readable thing behind it:
- * a task thread, the PM coordinator, a helper, a quick session or a named live terminal.
+ * the PM coordinator, a task thread, a helper, a quick session or a named live terminal.
  * Returns `null` when nothing known matches, so the caller keeps the raw text.
  */
 export function createTerminalRefResolver(
@@ -126,7 +126,17 @@ export function createTerminalRefResolver(
     const liveTerm = terminals.find((term) => term?.address === address);
     const liveTaskLabel = String(liveTerm?.labels?.task ?? '').trim();
 
-    // 1. Task thread (project tasks first, then any known task)
+    // 1. PM coordinator first: PM-run tasks (proposals, reviews the PM does itself) record
+    //    the PM's own pane, and must not turn the PM terminal into one of those tasks.
+    const pm = (ctx.pms ?? []).find(
+      (p) => p && qualify(p.terminal || p.pane, String(p.machine ?? baseMachine)) === address,
+    );
+    if (pm) {
+      const label = `${projectDisplayName(pm) || pm.name} · PM`;
+      return { kind: 'pm', address, pmKey: pm.name, label, title: `${label} · ${shortRef}` };
+    }
+
+    // 2. Task thread (project tasks first, then any known task)
     for (const pool of [projectTasks, otherTasks]) {
       const hit = pickTask(
         pool.filter((tk) => tk?.id && taskAddress(tk) === address),
@@ -147,15 +157,6 @@ export function createTerminalRefResolver(
           title: `${label} · ${shortRef}`,
         };
       }
-    }
-
-    // 2. PM coordinator
-    const pm = (ctx.pms ?? []).find(
-      (p) => p && qualify(p.terminal || p.pane, String(p.machine ?? baseMachine)) === address,
-    );
-    if (pm) {
-      const label = `${projectDisplayName(pm) || pm.name} · PM`;
-      return { kind: 'pm', address, pmKey: pm.name, label, title: `${label} · ${shortRef}` };
     }
 
     // 3. Helper of the current project
