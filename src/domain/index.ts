@@ -21,6 +21,7 @@ export * from './workbenchAnnotation';
 export * from './browserZoom';
 export * from './adaptiveLayout';
 export * from './ipadSidebarGestures';
+export * from './terminalRefs';
 export {
   charEmWidth,
   clampTooltipRect,

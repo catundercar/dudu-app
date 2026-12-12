@@ -4,8 +4,11 @@ import { Check, Copy, ExternalLink, FileText, Hash, ImageOff, Quote } from 'luci
 import tauriBridge from '../../bridge/tauri';
 import type { PmRecord, TaskRecord } from '../../bridge/types';
 import {
+  collectProjectHelpers,
+  createTerminalRefResolver,
   decorateThreadLinks,
   extractKnownRefScheme,
+  findTerminalRefs,
   fileName,
   formatQuoteScopeLabel,
   highlightSegments,
@@ -17,12 +20,14 @@ import {
   normalizeQuote,
   parseExternalLocalFilePath,
   parseRefLink,
+  parseStandaloneTerminalRef,
   type QuoteItem,
   type RefLinkContext,
   resolveLocalRelativePath,
   resolveThreadRef,
   stripPathLineSuffix,
   t,
+  type TerminalRefTarget,
   threadLink,
   validRelParts,
 } from '../../domain';
@@ -460,6 +465,42 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({
     return skipDecoration ? raw : decorateThreadLinks(raw, projectTasks);
   }, [markdown, skipDecoration, projectTasks]);
 
+  // Bare terminal ids (`hc:t3b6`) in chat render as readable chips for the task thread,
+  // PM, helper, quick session or named terminal behind them. Built only when the message
+  // mentions one, since collecting helpers walks the project's tasks and terminals.
+  const mentionsTerminal = enableBareThreads && effectiveMarkdown.includes('hc:');
+  const terminals = app.terminals;
+  const allTasks = app.mergedState.tasks;
+  const allPms = app.mergedState.pms;
+  const quickSessions = app.mergedState.quick_sessions;
+  const resolveTerminalRef = useMemo(() => {
+    if (!mentionsTerminal) return null;
+    const helpers = pm
+      ? collectProjectHelpers(pm, projectTasks, terminals ?? [], { lang }).all
+      : [];
+    return createTerminalRefResolver({
+      machine: effectiveMachine,
+      tasks: projectTasks,
+      allTasks: tasksProp ? undefined : allTasks,
+      pms: allPms,
+      helpers,
+      quickSessions,
+      terminals,
+      lang,
+    });
+  }, [
+    mentionsTerminal,
+    pm,
+    projectTasks,
+    terminals,
+    lang,
+    effectiveMachine,
+    tasksProp,
+    allTasks,
+    allPms,
+    quickSessions,
+  ]);
+
   const tokens = useMemo(() => {
     if (!effectiveMarkdown.trim()) return [];
     try {
@@ -746,9 +787,96 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({
     [highlightTerms, activeHighlight],
   );
 
-  const renderTextWithBareThreads = useCallback(
-    (rawText: string, keyPrefix: string): React.ReactNode => {
-      const decoded = decodeHtmlEntities(rawText);
+  const handleOpenTerminalRef = useCallback(
+    (target: TerminalRefTarget) => {
+      if (target.kind === 'task') {
+        const task = app.mergedState.tasks.find((tk) => tk.id === target.taskId);
+        const ownerPm = task?.pm || '';
+        const onOwnerProject =
+          !ownerPm || (app.activePage === 'project' && app.activePm?.name === ownerPm);
+        if (onOwnerProject) {
+          app.openThreadInPanel(target.taskId, { title: target.taskTitle });
+        } else {
+          app.selectProject(ownerPm, { threadId: target.taskId });
+        }
+        return;
+      }
+      if (target.kind === 'helper') {
+        const h = target.helper;
+        app.openHelperInPanel(h.key, {
+          title: h.name,
+          pinned: true,
+          payload: {
+            helperKey: h.key,
+            name: h.name,
+            terminalAddress: h.terminalAddress,
+            shortAddress: h.shortAddress,
+            taskId: h.taskId,
+            taskTitle: h.taskTitle,
+            taskNumTag: h.taskNumTag,
+            threadAgentKey: h.threadAgentKey,
+            status: h.status,
+            active: h.active,
+            actionLabel: h.actionLabel,
+            kind: h.kind,
+            modelBadge: h.modelBadge,
+            started: h.started,
+            ended: h.ended,
+            record: h.record,
+          },
+        });
+        return;
+      }
+      if (target.kind === 'pm') {
+        app.selectProject(target.pmKey);
+        return;
+      }
+      if (target.kind === 'quick') {
+        app.selectQuickSession(target.quickId);
+      }
+    },
+    [app],
+  );
+
+  const renderTerminalRefChip = useCallback(
+    (target: TerminalRefTarget, raw: string, key: string): React.ReactNode => {
+      const common = {
+        'data-terminal-ref': raw,
+        'data-terminal-kind': target.kind,
+        title: target.title,
+      };
+      const label = <span className="md-terminal-ref-label">{target.label}</span>;
+      // A plain named terminal has no view to open: show its name, keep the id in the tooltip.
+      if (target.kind === 'terminal') {
+        return (
+          <span key={key} className="md-terminal-ref md-terminal-ref--static" {...common}>
+            {label}
+          </span>
+        );
+      }
+      return (
+        <button
+          key={key}
+          type="button"
+          className="md-bare-thread md-terminal-ref"
+          aria-label={target.title}
+          {...common}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            handleOpenTerminalRef(target);
+          }}
+        >
+          {label}
+        </button>
+      );
+    },
+    [handleOpenTerminalRef],
+  );
+
+  const renderTextWithBareThreadNumbers = useCallback(
+    (rawText: string, keyPrefix: string, alreadyDecoded = false): React.ReactNode => {
+      const decoded = alreadyDecoded ? rawText : decodeHtmlEntities(rawText);
       if (!enableBareThreads || !decoded.includes('#')) {
         return renderHighlightedPlain(decoded, keyPrefix);
       }
@@ -809,6 +937,40 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({
     [enableBareThreads, projectTasks, app, renderHighlightedPlain],
   );
 
+  const renderTextWithBareThreads = useCallback(
+    (rawText: string, keyPrefix: string): React.ReactNode => {
+      if (!resolveTerminalRef || !rawText.includes('hc:')) {
+        return renderTextWithBareThreadNumbers(rawText, keyPrefix);
+      }
+      const decoded = decodeHtmlEntities(rawText);
+      const nodes: React.ReactNode[] = [];
+      let lastIdx = 0;
+      for (const ref of findTerminalRefs(decoded)) {
+        const target = resolveTerminalRef(ref);
+        if (!target) continue;
+        if (ref.start > lastIdx) {
+          nodes.push(
+            <React.Fragment key={`${keyPrefix}-pre-${lastIdx}`}>
+              {renderTextWithBareThreadNumbers(decoded.slice(lastIdx, ref.start), `${keyPrefix}-pre-${lastIdx}`, true)}
+            </React.Fragment>,
+          );
+        }
+        nodes.push(renderTerminalRefChip(target, ref.raw, `${keyPrefix}-term-${ref.start}`));
+        lastIdx = ref.end;
+      }
+      if (!nodes.length) return renderTextWithBareThreadNumbers(rawText, keyPrefix);
+      if (lastIdx < decoded.length) {
+        nodes.push(
+          <React.Fragment key={`${keyPrefix}-rest`}>
+            {renderTextWithBareThreadNumbers(decoded.slice(lastIdx), `${keyPrefix}-rest`, true)}
+          </React.Fragment>,
+        );
+      }
+      return nodes;
+    },
+    [resolveTerminalRef, renderTextWithBareThreadNumbers, renderTerminalRefChip],
+  );
+
   const renderInlineTokens = useCallback(
     (inlineTokens: Token[] | undefined, keyPrefix: string, insideLink = false): React.ReactNode => {
       if (!inlineTokens?.length) return null;
@@ -848,12 +1010,16 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({
             return (
               <del key={key}>{renderInlineTokens((tok as Tokens.Del).tokens, key, insideLink)}</del>
             );
-          case 'codespan':
-            return (
-              <code key={key}>
-                {renderHighlightedPlain(decodeHtmlEntities((tok as Tokens.Codespan).text), key)}
-              </code>
-            );
+          case 'codespan': {
+            const codeText = decodeHtmlEntities((tok as Tokens.Codespan).text);
+            // `hc:t3b6` on its own in backticks is a terminal mention, not code: render the chip.
+            if (!insideLink && resolveTerminalRef) {
+              const ref = parseStandaloneTerminalRef(codeText);
+              const target = ref ? resolveTerminalRef(ref) : null;
+              if (ref && target) return renderTerminalRefChip(target, ref.raw, key);
+            }
+            return <code key={key}>{renderHighlightedPlain(codeText, key)}</code>;
+          }
           case 'br':
             return <br key={key} />;
           case 'image': {
@@ -950,7 +1116,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({
         }
       });
     },
-    [pm, effectiveMachine, ledgerHome, baseRoot, baseDir, refCtx, effectiveAllowHtml, handleOpenRefLink, renderHighlightedPlain, renderTextWithBareThreads],
+    [pm, effectiveMachine, ledgerHome, baseRoot, baseDir, refCtx, effectiveAllowHtml, handleOpenRefLink, renderHighlightedPlain, renderTextWithBareThreads, resolveTerminalRef, renderTerminalRefChip],
   );
 
   const [hoveredBlockIdx, setHoveredBlockIdx] = useState<number | null>(null);
