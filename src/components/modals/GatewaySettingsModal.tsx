@@ -41,6 +41,7 @@ import type {
   RemoteHostProfile,
 } from '../../bridge/types';
 import { formatWorkbenchShortcut, t } from '../../domain';
+import { ot } from '../../domain/onboarding';
 import { useApp } from '../../state/AppContext';
 import { buildQrSvgPath, encodeQrMatrix } from './qrCodeSvg';
 
@@ -265,6 +266,9 @@ export function GatewaySettingsModal({
   const zh = (appCtx?.lang ?? 'zh') === 'zh';
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  // Quick setup drives this machine's agents and gateway: desktop host only.
+  const canOpenQuickSetup =
+    tauriBridge.isTauri() && !tauriBridge.isIosOrMobilePlatform() && !tauriBridge.isRemoteModeActive();
   const [status, setStatus] = useState<GatewayStatusPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -2047,6 +2051,50 @@ export function GatewaySettingsModal({
                 gap: 14,
               }}
             >
+              {appCtx && canOpenQuickSetup ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 16,
+                    paddingBottom: 12,
+                    borderBottom: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--foreground)' }}>
+                      {ot(appCtx.lang, 'quickSetup')}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--dim)', marginTop: 3, lineHeight: 1.45 }}>
+                      {ot(appCtx.lang, 'quickSetupDesc')}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="settings-open-quick-setup"
+                    className="transition-craft"
+                    onClick={() => {
+                      onClose();
+                      appCtx.openOnboarding('revisit');
+                    }}
+                    style={{
+                      height: 30,
+                      padding: '0 12px',
+                      flexShrink: 0,
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'var(--raised)',
+                      border: '1px solid var(--border)',
+                      color: 'var(--foreground)',
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {ot(appCtx.lang, 'quickSetup')}
+                  </button>
+                </div>
+              ) : null}
               <div
                 style={{
                   display: 'flex',

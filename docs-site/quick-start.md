@@ -2,9 +2,31 @@
 
 This walks you from a fresh install to your first request. It assumes you have [installed dudu](./install) and at least one [coding agent](./agents).
 
+## First-run setup
+
+The first time dudu opens with no projects, it walks you through setup in four steps. Each step can be skipped, and **Skip setup** (top right) leaves it altogether. dudu remembers that you finished or skipped it and does not open it again. If you already have projects, it never opens by itself.
+
+1. **Welcome**: what dudu does. Click **Get started**.
+2. **Coding agents**: one card each for Claude Code, Codex and Antigravity. A card shows **Ready** when the agent's command is on your `PATH` and you are signed in, **Installed · signed out** when it is installed but you are not signed in, and **Not installed** otherwise, with the command to install or sign in and a **Re-check** button. Ready agents still need the dudu skill: install it per card with **Install skill**, for every ready agent at once with **Install for all**, or click **Install skills & continue** to install them and move on. The **Runtime** row below the cards lists Python, `pmlib`, Git and the terminal engine, with a fix button for anything missing.
+3. **First project**:
+   - **Import from your coding agents** lists the projects your ready agents used recently, newest first, with the agents that used each one, its branch and when it was last active. dudu reads only those agents' own project records (it does not scan your disk), and leaves out temporary folders, Git worktrees and projects you already have. Tick the ones to import.
+   - **Choose a folder…** adds one folder. An empty folder is turned into a Git repository.
+   - **Skip — open an empty workbench**: add projects later with **+** next to **Projects**.
+4. **Phone setup**, in four tabs:
+   - **Install app**: a QR code for the iPhone/iPad TestFlight beta or the Android download.
+   - **Network**: your phone can only reach dudu if the gateway listens beyond this computer. If it listens only on `127.0.0.1`, a warning shows; pick **Same Wi-Fi (LAN)** or **Tailscale** to switch it in one click.
+   - **Scan to pair**: **Generate pairing code** shows a QR code and an 8-digit code, valid for 5 minutes. Pairing is greyed out while the gateway listens only on `127.0.0.1`. The step completes as soon as your phone pairs.
+   - **Alerts**: turn on push alerts, pick Bark, ntfy or a webhook, choose which events alert you, and **Send test alert**. See [Notifications](./notifications).
+
+   **Set up later** finishes without a phone.
+
+The last screen sums up what is ready; click **Open the workbench**.
+
+To go through it again, open the **iOS** pill at the bottom of the sidebar → **Preferences** → **Quick setup**. It opens beside a live preview of your workbench and starts at **Coding agents**.
+
 ## Environment Setup
 
-On first launch dudu checks its runtime. If something is missing, the **Environment Setup & Dependencies** dialog opens on its own. It has three rows:
+When first-run setup does not open (you already have projects, or you finished or skipped it) and something in dudu's runtime is missing, the **Environment Setup & Dependencies** dialog opens on its own. It has three rows:
 
 | Row | What it checks | If it is missing |
 | --- | --- | --- |

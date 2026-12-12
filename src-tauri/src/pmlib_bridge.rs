@@ -3308,7 +3308,19 @@ async fn run_installer_command(
 
 pub async fn pm_setup_status_core(core: &HostCore) -> Result<Value, String> {
     let env = core.get_env().await;
-    match run_installer_command(&env, &["--status".to_string()]).await {
+    // The installer reports skills and hooks; whether each CLI is on PATH and signed in is probed
+    // here, without running the agents (no prompt, no network).
+    let (status, (cli, homes)) = tokio::join!(
+        installer_status(&env),
+        crate::onboarding::probe_agent_cli_async(env.clone())
+    );
+    let mut status = status?;
+    crate::onboarding::merge_cli_facts(&mut status, &cli, &homes);
+    Ok(status)
+}
+
+async fn installer_status(env: &ResolvedEnv) -> Result<Value, String> {
+    match run_installer_command(env, &["--status".to_string()]).await {
         Ok(res) if res.code == 0 => serde_json::from_str::<Value>(res.stdout.trim())
             .map_err(|e| format!("invalid installer status JSON: {}", e)),
         Ok(res) => {
@@ -3343,6 +3355,12 @@ pub async fn pm_setup_status_core(core: &HostCore) -> Result<Value, String> {
     }
 }
 
+static INSTALLER_RUN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn installer_run_guard() -> tokio::sync::MutexGuard<'static, ()> {
+    INSTALLER_RUN_LOCK.lock().await
+}
+
 pub async fn pm_setup_run_core(
     core: &HostCore,
     agents: Option<Vec<String>>,
@@ -3365,6 +3383,9 @@ pub async fn pm_setup_run_core(
         args.push("--uninstall".to_string());
     }
 
+    // Setup runs one at a time: the onboarding installs the skill for several agents at once, and
+    // concurrent installer runs would share the ledger's install receipts and backups.
+    let _serial = installer_run_guard().await;
     let res = run_installer_command(&env, &args).await?;
     core.pmlib_rpc.shutdown().await;
     core.pmlib_heavy_rpc.shutdown().await;
@@ -3393,6 +3414,28 @@ pub async fn pm_setup_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn installer_runs_are_serialized() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let running = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let runs = (0..4).map(|_| {
+            let (running, peak) = (running.clone(), peak.clone());
+            tokio::spawn(async move {
+                let _g = installer_run_guard().await;
+                let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(now, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(15)).await;
+                running.fetch_sub(1, Ordering::SeqCst);
+            })
+        });
+        for r in runs.collect::<Vec<_>>() {
+            r.await.unwrap();
+        }
+        assert_eq!(peak.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn runtime_identity_diagnoses_legacy_malformed_and_different_builds() {
