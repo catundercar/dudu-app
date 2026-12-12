@@ -158,13 +158,16 @@ function ShellA({ f }: { f: OnboardingFlow }) {
   );
 }
 
-function ShellB({ f }: { f: OnboardingFlow }) {
+function ShellB({ f, mac }: { f: OnboardingFlow; mac: boolean }) {
   const { L } = f;
   return (
     <div className={styles.B} data-testid="onboarding-shell-b">
-      {/* The overlay covers the window's own title bar: this strip moves the window instead. */}
-      <div className={styles.dragStrip} data-tauri-drag-region="" data-testid="onboarding-drag-b" aria-hidden="true" />
       <aside className={styles.rail}>
+        {/* macOS: the overlay covers the window's own title bar. The rail's empty top, beside the
+            traffic lights, moves the window instead; the main column and preview keep their clicks. */}
+        {mac ? (
+          <div className={styles.dragStrip} data-tauri-drag-region="" data-testid="onboarding-drag-b" aria-hidden="true" />
+        ) : null}
         <div className={cx(styles.brand, styles.railBrand)}>
           <DuduLogo size={18} />
           <span className={styles.railText}>dudu</span>
@@ -240,7 +243,7 @@ function OnboardingFlowView({ variant }: { variant: OnboardingVariant }) {
       data-variant={variant}
       data-mac={mac ? '' : undefined}
     >
-      {variant === 'first-run' ? <ShellA f={f} /> : <ShellB f={f} />}
+      {variant === 'first-run' ? <ShellA f={f} /> : <ShellB f={f} mac={mac} />}
       {f.toast ? (
         <div className={styles.toast} role="status" data-testid="onboarding-toast">
           {f.toast}
