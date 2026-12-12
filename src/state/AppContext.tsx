@@ -288,6 +288,8 @@ export interface AppContextValue {
   refreshAll: () => Promise<void>;
   refreshRemote: (opts?: { reset?: boolean }) => Promise<void>;
   refreshTerminals: () => Promise<void>;
+  /** Refresh remote projects and terminals after a remote machine changed. */
+  refreshMachines: () => Promise<void>;
   /** Re-reads agent setup; resolves to the new status (null when it failed or the host changed). */
   refreshSetup: () => Promise<SetupStatusPayload | null>;
   runSetup: (opts?: { agents?: string[]; uninstall?: boolean }) => Promise<CommandResult>;
@@ -2234,6 +2236,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [syncHostEpochIfChanged, readActiveHostId, persistProjectsSnapshot],
   );
 
+  // After a remote machine is added, renamed, removed, updated or tested: show its new state,
+  // projects and terminals at once. The remote list is reset so a renamed or removed machine's
+  // last snapshot is not kept under its old name.
+  const refreshMachines = useCallback(async () => {
+    await Promise.all([refreshRemote({ reset: true }), refreshTerminals()]);
+  }, [refreshRemote, refreshTerminals]);
+
   const refreshSetup = useCallback(async (): Promise<SetupStatusPayload | null> => {
     const { hostId: reqHostId, epoch: reqEpoch } = syncHostEpochIfChanged();
     try {
@@ -3018,6 +3027,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshAll,
       refreshRemote,
       refreshTerminals,
+      refreshMachines,
       refreshSetup,
       runSetup,
       patchPmRecord,
@@ -3125,6 +3135,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshAll,
       refreshRemote,
       refreshTerminals,
+      refreshMachines,
       refreshSetup,
       runSetup,
       patchPmRecord,

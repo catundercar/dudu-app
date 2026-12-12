@@ -37,6 +37,8 @@ import type {
   WorkbenchFramePayload,
   WorkbenchMirrorSessionsResponse,
   WorkbenchPtyConnection,
+  HcMachineOutcome,
+  HcMachineTestResult,
 } from './types';
 
 export interface RemoteHcStreamEventPayload {
@@ -1771,6 +1773,59 @@ export async function remoteHcTerminals(all = false): Promise<HcListPayload> {
   }
   const query = all ? '?all=true' : '?all=false';
   return gatewayFetchJson<HcListPayload>(`/api/v1/hc/terminals${query}`, { method: 'GET' });
+}
+
+function machineCallFailed<T>(err: unknown): HcMachineOutcome<T> {
+  return { ok: false, error: { kind: 'failed', message: err instanceof Error ? err.message : String(err) } };
+}
+
+/** Remote machines of the paired host. Writes are refused unless the caller owns that host. */
+export async function remoteHcMachineCall<T = unknown>(
+  path: 'add' | 'rename' | 'remove' | 'update',
+  body: Record<string, unknown>,
+): Promise<HcMachineOutcome<T>> {
+  if (!getActiveRemoteHost()) {
+    return { ok: false, error: { kind: 'failed', message: 'Not paired with a remote dudu host' } };
+  }
+  try {
+    return await gatewayFetchJson<HcMachineOutcome<T>>(`/api/v1/hc/machines/${path}`, { method: 'POST', body });
+  } catch (err) {
+    return machineCallFailed<T>(err);
+  }
+}
+
+export async function remoteHcMachineList(): Promise<HcMachineOutcome> {
+  if (!getActiveRemoteHost()) {
+    return { ok: false, error: { kind: 'failed', message: 'Not paired with a remote dudu host' } };
+  }
+  try {
+    return await gatewayFetchJson<HcMachineOutcome>('/api/v1/hc/machines', { method: 'GET' });
+  } catch (err) {
+    return machineCallFailed(err);
+  }
+}
+
+export async function remoteHcMachineTest(machine: string): Promise<HcMachineTestResult> {
+  const failed = (message: string): HcMachineTestResult => ({
+    machine,
+    state: null,
+    why: null,
+    version: null,
+    reachable: false,
+    latencyMs: null,
+    git: null,
+    pmlib: null,
+    error: { kind: 'failed', message },
+  });
+  if (!getActiveRemoteHost()) return failed('Not paired with a remote dudu host');
+  try {
+    return await gatewayFetchJson<HcMachineTestResult>('/api/v1/hc/machines/test', {
+      method: 'POST',
+      body: { machine },
+    });
+  } catch (err) {
+    return failed(err instanceof Error ? err.message : String(err));
+  }
 }
 
 export async function remoteHcRead(terminal: string, lines?: number): Promise<HcReadResult> {
