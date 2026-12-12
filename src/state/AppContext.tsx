@@ -97,6 +97,12 @@ import {
   withMention,
   writeStoredPmReplyCursors,
 } from '../domain';
+import {
+  LEGACY_ENV_DISMISSED_KEY,
+  readOnboardingRecord,
+  shouldAutoOpenOnboarding,
+  type OnboardingVariant,
+} from '../domain/onboarding';
 import { clearHostComposerItems } from '../components/conversation/quoteStack';
 import { clearTranscriptConversationCache } from './conversationStore';
 import { ProjectChatCache } from './projectChat';
@@ -225,6 +231,11 @@ export interface AppContextValue {
   setMachinesModalOpen: (open: boolean) => void;
   envSetupModalOpen: boolean;
   setEnvSetupModalOpen: (open: boolean) => void;
+  /** First-run setup (onboarding v2) is showing, and in which shell. */
+  onboardingOpen: boolean;
+  onboardingVariant: OnboardingVariant;
+  openOnboarding: (variant?: OnboardingVariant) => void;
+  closeOnboarding: () => void;
   tokenUsageOpen: boolean;
   tokenUsageScope: string;
   setTokenUsageOpen: (open: boolean) => void;
@@ -274,7 +285,8 @@ export interface AppContextValue {
   refreshAll: () => Promise<void>;
   refreshRemote: (opts?: { reset?: boolean }) => Promise<void>;
   refreshTerminals: () => Promise<void>;
-  refreshSetup: () => Promise<void>;
+  /** Re-reads agent setup; resolves to the new status (null when it failed or the host changed). */
+  refreshSetup: () => Promise<SetupStatusPayload | null>;
   runSetup: (opts?: { agents?: string[]; uninstall?: boolean }) => Promise<CommandResult>;
   patchPmRecord: (
     target: Pick<PmRecord, 'name' | 'sourceName' | 'slug' | 'machine'>,
@@ -660,32 +672,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTokenUsageScope(scope || '__all__');
     setTokenUsageOpen(true);
   }, []);
-  const envAutoCheckedRef = useRef<boolean>(false);
-
-  useEffect(() => {
-    if (envAutoCheckedRef.current || !bootstrap) return;
-    if (!tauriBridge.isTauri() || bootstrap.platform === 'browser') return;
-    if (tauriBridge.isIosOrMobilePlatform() || tauriBridge.isRemoteModeActive()) return;
-    envAutoCheckedRef.current = true;
-
-    let dismissed = false;
-    try {
-      dismissed = localStorage.getItem('dudu.envOnboardingDismissed') === '1';
-    } catch {
-      dismissed = false;
-    }
-    if (dismissed) return;
-
-    const missing =
-      !bootstrap.pmlibAvailable ||
-      !bootstrap.pythonPath ||
-      bootstrap.gitAvailable === false ||
-      !bootstrap.hcAvailable ||
-      Boolean(bootstrap.hcIncompatible);
-    if (missing) {
-      setEnvSetupModalOpen(true);
-    }
-  }, [bootstrap]);
+  const [onboardingOpen, setOnboardingOpen] = useState<boolean>(false);
+  const [onboardingVariant, setOnboardingVariant] = useState<OnboardingVariant>('first-run');
+  const openOnboarding = useCallback((variant: OnboardingVariant = 'revisit') => {
+    setOnboardingVariant(variant);
+    setOnboardingOpen(true);
+  }, []);
+  const closeOnboarding = useCallback(() => setOnboardingOpen(false), []);
+  const firstRunCheckedRef = useRef<boolean>(false);
 
   const [panelSizes, setPanelSizes] = useState<PanelSizes>(() => readPanelSizes());
   const [sidePanelsByProject, setSidePanelsByProject] = useState<Record<string, SidePanelState>>(
@@ -719,6 +713,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     () => mergeMachineStates(localState, remoteStates),
     [localState, remoteStates],
   );
+
+  // First launch: a new user (no projects yet, setup never finished or skipped) gets the setup
+  // flow; someone with projects is never interrupted. The old environment pop-up still opens by
+  // itself only when setup does not and a bundled dependency is missing.
+  const projectCount = mergedState.pms.length;
+  useEffect(() => {
+    if (firstRunCheckedRef.current || !bootstrap || !projectsLoaded) return;
+    if (!tauriBridge.isTauri() || bootstrap.platform === 'browser') return;
+    if (tauriBridge.isIosOrMobilePlatform() || tauriBridge.isRemoteModeActive()) return;
+    firstRunCheckedRef.current = true;
+
+    if (
+      shouldAutoOpenOnboarding({
+        desktopHost: true,
+        projectsLoaded,
+        projectCount,
+        record: readOnboardingRecord(),
+      })
+    ) {
+      setOnboardingVariant('first-run');
+      setOnboardingOpen(true);
+      return;
+    }
+
+    let dismissed = false;
+    try {
+      dismissed = localStorage.getItem(LEGACY_ENV_DISMISSED_KEY) === '1';
+    } catch {
+      dismissed = false;
+    }
+    if (dismissed) return;
+    const missing =
+      !bootstrap.pmlibAvailable ||
+      !bootstrap.pythonPath ||
+      bootstrap.gitAvailable === false ||
+      !bootstrap.hcAvailable ||
+      Boolean(bootstrap.hcIncompatible);
+    if (missing) {
+      setEnvSetupModalOpen(true);
+    }
+  }, [bootstrap, projectsLoaded, projectCount]);
 
   const lang: Lang = useMemo(
     () => langOverride ?? normalizeLang(localState.lang ?? 'zh'),
@@ -2126,14 +2161,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [syncHostEpochIfChanged, readActiveHostId, persistProjectsSnapshot],
   );
 
-  const refreshSetup = useCallback(async () => {
+  const refreshSetup = useCallback(async (): Promise<SetupStatusPayload | null> => {
     const { hostId: reqHostId, epoch: reqEpoch } = syncHostEpochIfChanged();
     try {
       const status = await tauriBridge.pmSetupStatus();
-      if (hostEpochRef.current !== reqEpoch || readActiveHostId() !== reqHostId) return;
+      if (hostEpochRef.current !== reqEpoch || readActiveHostId() !== reqHostId) return null;
       setSetupStatus(status);
+      return status;
     } catch {
-      /* ignore */
+      return null;
     }
   }, [syncHostEpochIfChanged, readActiveHostId]);
 
@@ -2881,6 +2917,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setMachinesModalOpen,
       envSetupModalOpen,
       setEnvSetupModalOpen,
+      onboardingOpen,
+      onboardingVariant,
+      openOnboarding,
+      closeOnboarding,
       tokenUsageOpen,
       tokenUsageScope,
       setTokenUsageOpen,
@@ -2985,6 +3025,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setShowLibraryMemoryTabs,
       machinesModalOpen,
       envSetupModalOpen,
+      onboardingOpen,
+      onboardingVariant,
+      openOnboarding,
+      closeOnboarding,
       tokenUsageOpen,
       tokenUsageScope,
       openTokenUsage,

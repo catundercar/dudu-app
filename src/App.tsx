@@ -28,6 +28,7 @@ import {
   NewProjectModal,
   RenameProjectModal,
 } from './components/modals';
+import { Onboarding } from './components/onboarding';
 import { ContextMenuProvider } from './components/ui';
 import { Sidebar } from './components/sidebar';
 import { useIpadSidebarGestures } from './components/sidebar/useIpadSidebarGestures';
@@ -671,6 +672,7 @@ function WorkspaceShell() {
       />
       <MachinesModal />
       <EnvSetupModal />
+      <Onboarding />
       <MobileTokensSheet
         open={tokenUsageOpen}
         initialScope={tokenUsageScope}
