@@ -720,9 +720,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // First launch: a new user (no projects yet, setup never finished or skipped) gets the setup
   // flow; someone with projects is never interrupted. The old environment pop-up still opens by
   // itself only when setup does not and a bundled dependency is missing.
+  // Decide once the first read of this machine's projects is over (`loading`), whether it
+  // worked or not, without waiting for the remote poll: that runs `hc exec` on every paired
+  // machine (seconds, up to its timeout for one that is offline). Remote projects seen before
+  // are already counted, from the cached project list.
   const projectCount = mergedState.pms.length;
   useEffect(() => {
-    if (firstRunCheckedRef.current || !bootstrap || !projectsLoaded) return;
+    if (firstRunCheckedRef.current || !bootstrap || loading) return;
     if (!tauriBridge.isTauri() || bootstrap.platform === 'browser') return;
     if (tauriBridge.isIosOrMobilePlatform() || tauriBridge.isRemoteModeActive()) return;
     firstRunCheckedRef.current = true;
@@ -730,7 +734,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (
       shouldAutoOpenOnboarding({
         desktopHost: true,
-        projectsLoaded,
+        projectsLoaded: !loading,
         projectCount,
         record: readOnboardingRecord(),
       })
@@ -756,7 +760,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (missing) {
       setEnvSetupModalOpen(true);
     }
-  }, [bootstrap, projectsLoaded, projectCount]);
+  }, [bootstrap, loading, projectCount]);
 
   const lang: Lang = useMemo(
     () => langOverride ?? normalizeLang(localState.lang ?? 'zh'),

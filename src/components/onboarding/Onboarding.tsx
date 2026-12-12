@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Check } from 'lucide-react';
 import { ONBOARDING_STEPS, phoneAddress, phoneReachable, type OnboardingVariant } from '../../domain/onboarding';
+import tauriBridge from '../../bridge/tauri';
 import { useApp } from '../../state/AppContext';
 import { DuduLogo } from '../ui';
 import styles from './Onboarding.module.css';
@@ -112,7 +113,7 @@ function ShellA({ f }: { f: OnboardingFlow }) {
   const { L } = f;
   return (
     <div className={styles.A} data-testid="onboarding-shell-a">
-      <div className={styles.aTop}>
+      <div className={cx(styles.aTop, 'titlebar-drag')} data-tauri-drag-region="" data-testid="onboarding-drag-a">
         <div className={cx(styles.brand, styles.aBrand)}>
           <DuduLogo size={18} />
           <span>dudu</span>
@@ -161,6 +162,8 @@ function ShellB({ f }: { f: OnboardingFlow }) {
   const { L } = f;
   return (
     <div className={styles.B} data-testid="onboarding-shell-b">
+      {/* The overlay covers the window's own title bar: this strip moves the window instead. */}
+      <div className={styles.dragStrip} data-tauri-drag-region="" data-testid="onboarding-drag-b" aria-hidden="true" />
       <aside className={styles.rail}>
         <div className={cx(styles.brand, styles.railBrand)}>
           <DuduLogo size={18} />
@@ -215,8 +218,18 @@ function ShellB({ f }: { f: OnboardingFlow }) {
   );
 }
 
+/** macOS draws the traffic lights over the window's top-left corner (overlay title bar). */
+function hostIsMac(platform: string | undefined): boolean {
+  if (tauriBridge.isIosOrMobilePlatform()) return false;
+  const plat = String(platform ?? '').toLowerCase();
+  if (plat === 'macos' || plat === 'darwin') return true;
+  if (plat && plat !== 'browser') return false;
+  return typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent || '');
+}
+
 function OnboardingFlowView({ variant }: { variant: OnboardingVariant }) {
   const f = useOnboardingFlow(variant);
+  const mac = hostIsMac(f.bootstrap?.platform);
   return (
     <div
       className={styles.root}
@@ -225,6 +238,7 @@ function OnboardingFlowView({ variant }: { variant: OnboardingVariant }) {
       aria-label={f.L('windowTitle')}
       data-testid="onboarding"
       data-variant={variant}
+      data-mac={mac ? '' : undefined}
     >
       {variant === 'first-run' ? <ShellA f={f} /> : <ShellB f={f} />}
       {f.toast ? (

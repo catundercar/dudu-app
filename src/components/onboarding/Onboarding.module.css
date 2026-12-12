@@ -1412,3 +1412,20 @@
     transition: none !important;
   }
 }
+
+/* Window dragging: the overlay hides the title bar the rest of the app drags by. */
+.dragStrip {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 30px;
+  z-index: 5;
+}
+
+/* macOS overlay title bar: keep clear of the traffic lights. */
+.root[data-mac] .aBrand {
+  left: 88px;
+}
+
+.root[data-mac] .rail {
+  padding-top: 46px;
+}
