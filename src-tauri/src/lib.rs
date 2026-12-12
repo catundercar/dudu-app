@@ -17,6 +17,8 @@ pub mod host_core;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod pm_stop;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod onboarding;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod os_ops;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod pmlib_bridge;
@@ -921,6 +923,8 @@ mod desktop_app {
                 pmlib_bridge::pm_exec,
                 pmlib_bridge::pm_setup_status,
                 pmlib_bridge::pm_setup_run,
+                crate::onboarding::discover_agent_projects,
+                crate::onboarding::onboarding_prepare_folder,
                 hc_client::hc_terminals,
                 hc_client::hc_read,
                 hc_client::hc_send,

@@ -101,6 +101,8 @@ import type {
   PushSecretFieldUpdate,
   SaveAnnotationImageInput,
   SetupStatusPayload,
+  DiscoverAgentProjectsResult,
+  PreparedProjectFolder,
   SpawnWorkbenchShellInput,
   StagedAttachment,
   TokenAnalyticsPayload,
@@ -498,6 +500,32 @@ export async function pmSetupRun(
     agents: resolved.agents ?? null,
     uninstall: resolved.uninstall ?? false,
   });
+}
+
+/** Read-only: projects recently opened in the given agents (all three when omitted). */
+export async function discoverAgentProjects(
+  agents?: string[] | null,
+  exclude?: string[] | null,
+): Promise<DiscoverAgentProjectsResult> {
+  if (isRemoteModeActive() || !isTauri()) {
+    return { projects: [], warnings: [] };
+  }
+  return invoke<DiscoverAgentProjectsResult>('discover_agent_projects', {
+    agents: agents ?? null,
+    exclude: exclude ?? null,
+  });
+}
+
+/** Inspect a folder chosen in setup; `git init` it when it is empty and `initIfEmpty` is set. */
+export async function prepareProjectFolder(
+  path: string,
+  initIfEmpty = false,
+): Promise<PreparedProjectFolder> {
+  if (isRemoteModeActive() || !isTauri()) {
+    const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
+    return { path, name, git: false, branch: null, empty: false, initialized: false };
+  }
+  return invoke<PreparedProjectFolder>('onboarding_prepare_folder', { path, initIfEmpty });
 }
 
 // ---------------------------------------------------------------------------
@@ -1752,6 +1780,8 @@ export const tauriBridge = {
   pmExec,
   pmSetupStatus,
   pmSetupRun,
+  discoverAgentProjects,
+  prepareProjectFolder,
   hcTerminals,
   hcRead,
   hcSend,

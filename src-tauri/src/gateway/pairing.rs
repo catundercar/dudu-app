@@ -897,7 +897,7 @@ mod tests {
             .unwrap();
         assert_eq!(paired.token.len(), 64);
         assert_eq!(paired.host_name, "My Mac");
-        assert_eq!(paired.version, "0.1.0");
+        assert_eq!(paired.version, env!("CARGO_PKG_VERSION"));
 
         // One-time code cannot be reused
         let reuse = mgr.submit_pair_request_at(

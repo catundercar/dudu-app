@@ -714,7 +714,39 @@ export interface AgentSetupFacts {
   skill_present: boolean;
   script_matches: boolean;
   hooks_present?: boolean;
+  /** The agent's CLI on PATH (null: not found). Absent from older hosts. */
+  cli_path?: string | null;
+  /** Non-interactive sign-in probe: true / false, null when it cannot be told. */
+  signed_in?: boolean | null;
   error?: string;
+}
+
+/** A folder the user recently worked in with a coding agent (first-run setup import). */
+export interface DiscoveredAgentProject {
+  path: string;
+  name: string;
+  /** Agent ids that list it: 'claude' | 'codex' | 'agy'. */
+  sources: string[];
+  /** Milliseconds since the epoch; null when the agent only lists the folder. */
+  lastActiveAt: number | null;
+  branch: string | null;
+  git: boolean;
+}
+
+export interface DiscoverAgentProjectsResult {
+  projects: DiscoveredAgentProject[];
+  /** Sources skipped because reading them failed or took too long. */
+  warnings: Array<{ source: string; reason: string }>;
+}
+
+export interface PreparedProjectFolder {
+  path: string;
+  name: string;
+  git: boolean;
+  branch: string | null;
+  empty: boolean;
+  /** `git init` ran because the folder was empty. */
+  initialized: boolean;
 }
 
 export interface SetupStatusPayload {
