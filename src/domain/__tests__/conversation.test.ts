@@ -29,6 +29,7 @@ import {
   SEND_CONFIRM_IDLE_MS,
   sameMessage,
   snapshotLegacyEchoes,
+  splitQuestionPrompt,
   stripUserMessageEnvelope,
   threadQuestion,
   timeline,
@@ -1243,5 +1244,166 @@ describe('conversation timeline, pending reconciliation & question bell', () => 
     expect(trailingTurns).toHaveLength(1);
     expect(trailingTurns[0].reply?.folded).toBe(false);
     expect(newestReply(trailingReloadBlocks)).toBe(trailingTurns[0].reply?.key);
+  });
+
+  it('threadQuestion recovers options, notes, and recommended_index from raw events when task.options is omitted', () => {
+    const taskWithoutOptions: TaskRecord = {
+      id: 'vps/cache-choice',
+      sourceId: 'cache-choice',
+      title: 'Cache backend selection',
+      status: 'blocked',
+      pm: 'vps/pm-demo',
+      latest: 'status=blocked; Local daemon uses SQLite while remote workers expect Redis. Which backend should we default to?',
+    };
+    const events: LedgerEvent[] = [
+      {
+        type: 'thread',
+        at: '2026-12-12 22:50:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        options: ['Old option 1', 'Old option 2'],
+        recommended: true,
+        text: 'status=blocked; Earlier question before work resumed',
+      },
+      {
+        type: 'thread',
+        at: '2026-12-12 22:55:00',
+        task: 'cache-choice',
+        status: 'in_progress',
+        text: 'resumed work',
+      },
+      {
+        type: 'thread',
+        at: '2026-12-12 23:00:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'status=blocked; Worker hit a config conflict.',
+      },
+      {
+        type: 'thread',
+        at: '2026-12-12 23:01:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'status=blocked; Local daemon uses SQLite while remote workers expect Redis. Which backend should we default to?',
+        options: ['Keep SQLite only', 'Default to Redis cluster', 'Hybrid local + remote'],
+        option_notes: ['Zero extra infra', 'Shared across all nodes', 'Adds sync complexity'],
+        recommended: true,
+        recommended_index: 1,
+      },
+    ];
+
+    const recovered = threadQuestion(taskWithoutOptions, [], events);
+    expect(recovered).toBeTruthy();
+    expect(recovered?.options).toEqual(['Keep SQLite only', 'Default to Redis cluster', 'Hybrid local + remote']);
+    expect(recovered?.optionNotes).toEqual(['Zero extra infra', 'Shared across all nodes', 'Adds sync complexity']);
+    expect(recovered?.recommended).toBe(true);
+    expect(recovered?.recommendedIndex).toBe(1);
+
+    // Must not leak stale options from an earlier blocked round once a newer non-blocked transition occurred
+    const eventsAfterResume: LedgerEvent[] = [
+      events[0],
+      events[1],
+      {
+        type: 'thread',
+        at: '2026-12-12 23:10:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'status=blocked; Please reply with the target region:',
+      },
+    ];
+    const openEnded = threadQuestion(taskWithoutOptions, [], eventsAfterResume);
+    expect(openEnded?.options).toEqual([]);
+    expect(openEnded?.text).toBe('Please reply with the target region:');
+
+    // Must also stop at the newest blocked event within the SAME blocked window when it
+    // carries neither options nor a `status=blocked` prefix (never falling back to older options)
+    const sameBlockedWindowEvents: LedgerEvent[] = [
+      {
+        type: 'thread',
+        at: '2026-12-12 23:01:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'status=blocked; Choose A or B?',
+        options: ['Stale Option A', 'Stale Option B'],
+        option_notes: ['Old note A', 'Old note B'],
+        recommended: true,
+      },
+      {
+        type: 'thread',
+        at: '2026-12-12 23:05:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'Follow-up note: requirements changed, please reply directly with the target endpoint.',
+      },
+    ];
+    const followUpTask: TaskRecord = {
+      ...taskWithoutOptions,
+      latest: 'Follow-up note: requirements changed, please reply directly with the target endpoint.',
+    };
+    const sameWindowResult = threadQuestion(followUpTask, [], sameBlockedWindowEvents);
+    expect(sameWindowResult).toBeTruthy();
+    expect(sameWindowResult?.options).toEqual([]);
+    expect(sameWindowResult?.optionNotes).toEqual([]);
+    expect(sameWindowResult?.recommended).toBe(false);
+    expect(sameWindowResult?.recommendedIndex).toBe(-1);
+    expect(sameWindowResult?.text).toBe(
+      'Follow-up note: requirements changed, please reply directly with the target endpoint.',
+    );
+
+    // Direct `type: "question"` events also preserve non-zero `recommended_index`
+    const qBlocks = timeline(
+      [
+        {
+          type: 'question',
+          at: '2026-12-12 23:15:00',
+          task: 'q-rec-idx',
+          title: 'Deploy target',
+          text: 'Pick target',
+          options: ['Staging', 'Production'],
+          option_notes: ['Fast preview', 'Live traffic'],
+          recommended: true,
+          recommended_index: 1,
+        },
+      ],
+      [],
+      null,
+    );
+    const qTurn = buildConversationTurns(qBlocks)[0];
+    const qAct = qTurn?.activities.find((a) => a.kind === 'question');
+    expect(qAct?.kind === 'question' && qAct.recommendedIndex).toBe(1);
+  });
+
+  it('splitQuestionPrompt cleanly separates background context from the trailing core question in zh and en', () => {
+    const zhSample =
+      '核对发现 #102 规格文档要求仅保留本机存储，但当前 app.config 与默认构建指向远端网关。请确认 #102 的默认范围：';
+    expect(splitQuestionPrompt(zhSample)).toEqual({
+      context: '核对发现 #102 规格文档要求仅保留本机存储，但当前 app.config 与默认构建指向远端网关。',
+      prompt: '请确认 #102 的默认范围：',
+    });
+
+    const enSample =
+      'The local daemon defaults to SQLite (e.g. demo.db) while remote workers expect Redis. Which backend should we default to?';
+    expect(splitQuestionPrompt(enSample)).toEqual({
+      context: 'The local daemon defaults to SQLite (e.g. demo.db) while remote workers expect Redis.',
+      prompt: 'Which backend should we default to?',
+    });
+
+    const multiPara =
+      'Step 1 passed unit checks.\nStep 2 failed due to missing signing key.\n\nShould we skip signing for local preview builds?';
+    expect(splitQuestionPrompt(multiPara)).toEqual({
+      context: 'Step 1 passed unit checks.\nStep 2 failed due to missing signing key.',
+      prompt: 'Should we skip signing for local preview builds?',
+    });
+
+    expect(splitQuestionPrompt('Postgres or SQLite for the cache?')).toEqual({
+      context: '',
+      prompt: 'Postgres or SQLite for the cache?',
+    });
+
+    const withCodeFence = '```ts\nconst ok = true;\n```\n\nContinue?';
+    expect(splitQuestionPrompt(withCodeFence)).toEqual({
+      context: '```ts\nconst ok = true;\n```',
+      prompt: 'Continue?',
+    });
   });
 });

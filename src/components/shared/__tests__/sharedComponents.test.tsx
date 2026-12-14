@@ -323,6 +323,109 @@ describe('src/components/shared business components & merged MarkdownContent', (
     expect(mobileOptA.disabled).toBe(true);
   });
 
+  it('QuestionCard separates context vs core prompt, shows action cues, and renders prominent freeform trigger when no options exist', async () => {
+    const pm = createPm();
+    const tasks = createTasks();
+    vi.spyOn(tauriBridge, 'pmState').mockResolvedValue({
+      home: '/tmp/dudu-test',
+      lang: 'zh',
+      pms: [pm],
+      tasks,
+      events: [],
+    });
+
+    const onSelect = vi.fn();
+    const onCustom = vi.fn();
+
+    const withOptions = createQuestion({
+      key: 'q-hierarchy',
+      title: '确认发布范围',
+      text: '核对发现本机配置与远端默认策略存在差异，同时影响桌面与移动端。请确认本轮发布范围：',
+      options: ['仅发布本机桌面端', '同步发布桌面与移动端'],
+      optionNotes: ['变更面最小，零网络暴露', '双端一致但需额外联调'],
+      recommended: true,
+      recommendedIndex: 1,
+    });
+
+    const freeformOnly = createQuestion({
+      key: 'q-freeform',
+      task: 'freeform-task',
+      title: '填写自定义域名',
+      text: '当前未配置预览回调地址，自动构建无法生成邀请链接。请输入需要绑定的测试域名：',
+      options: [],
+      optionNotes: [],
+      recommended: false,
+      recommendedIndex: -1,
+    });
+
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <AppProvider>
+          <QuestionCard
+            question={withOptions}
+            pm={pm}
+            tasks={tasks}
+            lang="zh"
+            variant="desktop"
+            testId="desktop-options-card"
+            onSelectOption={onSelect}
+            onStartCustomAnswer={onCustom}
+          />
+          <QuestionCard
+            question={freeformOnly}
+            pm={pm}
+            tasks={tasks}
+            lang="zh"
+            variant="desktop"
+            testId="desktop-freeform-card"
+            onSelectOption={onSelect}
+            onStartCustomAnswer={onCustom}
+          />
+          <QuestionCard
+            question={freeformOnly}
+            pm={pm}
+            tasks={tasks}
+            lang="en"
+            variant="mobile"
+            testId="mobile-freeform-card"
+            onSelectOption={onSelect}
+            onStartCustomAnswer={onCustom}
+          />
+        </AppProvider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const optCard = container.querySelector('[data-testid="desktop-options-card"]') as HTMLElement;
+    expect(optCard.querySelector('[data-testid="question-context"]')?.textContent).toContain('核对发现本机配置');
+    expect(optCard.querySelector('[data-testid="question-prompt"]')?.textContent).toContain('请确认本轮发布范围：');
+    expect(optCard.querySelector('[data-testid="question-action-cue"]')?.textContent).toBe('请选择一项');
+    // Recommended badge lands on Option B (recommendedIndex = 1)
+    expect(optCard.querySelector('[data-testid="question-opt-B"]')?.textContent).toContain('推荐');
+    expect(optCard.querySelector('[data-testid="question-opt-A"]')?.textContent).not.toContain('推荐');
+
+    // Freeform desktop card shows prominent input-styled trigger + reply cue
+    const deskFree = container.querySelector('[data-testid="desktop-freeform-card"]') as HTMLElement;
+    expect(deskFree.querySelector('[data-testid="question-action-cue"]')?.textContent).toBe('需要你的回复');
+    const deskTrigger = deskFree.querySelector('[data-testid="question-freeform-trigger"]') as HTMLButtonElement;
+    expect(deskTrigger).toBeTruthy();
+    expect(deskTrigger.textContent).toContain('用自己的话回答');
+    expect(deskTrigger.textContent).toContain('去回复');
+    deskTrigger.click();
+    expect(onCustom).toHaveBeenCalledWith(freeformOnly);
+
+    // Freeform mobile card shows English prompt + prominent freeform trigger
+    const mobFree = container.querySelector('[data-testid="mobile-freeform-card"]') as HTMLElement;
+    expect(mobFree.querySelector('[data-testid="mobile-question-action-cue"]')?.textContent).toBe('Your reply');
+    const mobTrigger = mobFree.querySelector('[data-testid="mobile-question-freeform-trigger"]') as HTMLButtonElement;
+    expect(mobTrigger).toBeTruthy();
+    expect(mobTrigger.textContent).toContain('Answer in your own words');
+    expect(mobTrigger.textContent).toContain('Reply');
+  });
+
   it('merged MarkdownContent supports code copy, thread/doc/relative links, heading anchor scroll, local images, quoteContext, and legacy re-exports', async () => {
     const pm = createPm();
     const tasks = createTasks();

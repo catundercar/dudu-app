@@ -2011,4 +2011,91 @@ describe('ThreadDetailTab full conversation parity', () => {
     expect(errCard.textContent).toContain('no unambiguous agy session found for task task-real-err');
     expect(container.querySelector('[data-testid="thread-session-retry"]')).toBeTruthy();
   });
+
+  it('hydrates blocked QuestionCard options, notes, and recommendation from project events when pm state omits task.options', async () => {
+    const blockedTaskWithoutStateOptions = makeTask({
+      id: 't-894',
+      sourceId: 't-894',
+      number: 894,
+      status: 'blocked',
+      title: '确认构建仓库与范围',
+      latest: 'status=blocked; 规格文档与当前构建基线存在冲突。请确认本轮的仓库与范围：',
+      // Intentionally omit `options`, `option_notes`, `recommended` to match `pm state --json`
+      options: undefined,
+      option_notes: undefined,
+      recommended: undefined,
+      log: [],
+    });
+
+    mockBaseState({
+      lang: 'zh',
+      tasks: [blockedTaskWithoutStateOptions],
+      terminals: [makeWorkerTerminal({ address: 'w894', labels: { task: 't-894' } })],
+    });
+
+    vi.spyOn(tauriBridge, 'pmProjectQuery').mockImplementation(async (sub, args) => {
+      if (sub === 'events' && args?.[0] === 'orbit') {
+        return {
+          events: [
+            {
+              type: 'thread',
+              at: '2026-12-12 23:00:44',
+              task: 't-894',
+              status: 'blocked',
+              by: 'hc:w894',
+              text: 'status=blocked; Worker reported conflict without options.',
+            },
+            {
+              type: 'thread',
+              at: '2026-12-12 23:01:00',
+              task: 't-894',
+              status: 'blocked',
+              by: 'hc:p1',
+              text: 'status=blocked; 规格文档与当前构建基线存在冲突。请确认本轮的仓库与范围：',
+              options: [
+                '方案一：切回隔离仓库仅做本机桌面端',
+                '方案二：保留当前分支仅做本机桌面端',
+                '方案三：保留当前分支含跨机与移动端',
+              ],
+              option_notes: ['严格隔离隐私边界', '可直接验证当前桌面包', '覆盖最全但改动面最大'],
+              recommended: true,
+            },
+          ],
+          from: 0,
+          offset: 1200,
+          earlier: false,
+        };
+      }
+      if (sub === 'session') {
+        return { items: [], from: 0, earlier: false };
+      }
+      return { files: [] };
+    });
+
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    await act(async () => {
+      root!.render(
+        <AppProvider>
+          <ThreadDetailTab tab={makeTab('t-894', '#894 确认构建仓库与范围')} />
+        </AppProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    const optA = container.querySelector('[data-testid="question-opt-A"]') as HTMLButtonElement;
+    const optB = container.querySelector('[data-testid="question-opt-B"]') as HTMLButtonElement;
+    const optC = container.querySelector('[data-testid="question-opt-C"]') as HTMLButtonElement;
+    expect(optA).toBeTruthy();
+    expect(optB).toBeTruthy();
+    expect(optC).toBeTruthy();
+    expect(optA.textContent).toContain('方案一：切回隔离仓库仅做本机桌面端');
+    expect(optA.textContent).toContain('严格隔离隐私边界');
+    expect(optA.textContent).toContain('推荐');
+    expect(optC.textContent).toContain('覆盖最全但改动面最大');
+    expect(container.querySelector('[data-testid="question-context"]')?.textContent).toContain('规格文档与当前构建基线存在冲突');
+    expect(container.querySelector('[data-testid="question-prompt"]')?.textContent).toContain('请确认本轮的仓库与范围：');
+  });
 });
