@@ -7,7 +7,7 @@
 
 ## 安装与打开
 
-**macOS 提示 dudu「无法打开」或「已损坏」。** 安装包还没有 Apple Developer ID 签名。按住 Control 点按 → **打开**，或在 **系统设置 → 隐私与安全性** 中点 **仍要打开**，或用 `xattr -dr com.apple.quarantine /Applications/dudu.app` 清除隔离标记。见[安装](./install#macos)。
+**macOS 提示 dudu「无法打开」或「已损坏」。** macOS 版用 Apple Developer ID 签名并经过公证，出现这个提示通常是下载不完整，或文件不是我们发布的。请从[下载页](https://getdudu.app/zh/download/)重新下载，并[核对校验和](./install#核对下载文件)。见[安装](./install#macos)。
 
 **Windows 提示「Windows 已保护你的电脑」。** 点 **更多信息**，再点 **仍要运行**。
 

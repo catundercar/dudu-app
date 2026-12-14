@@ -6,12 +6,13 @@
 | --- | --- |
 | macOS（Apple Silicon，macOS 11 及以上） | `dudu-macos-aarch64.dmg`、`dudu-daemon-macos-aarch64.tar.gz` |
 | Windows 10 或 11，x64 | `dudu-windows-x64-setup.exe`（推荐）、`dudu-windows-x64.msi`、`dudu-daemon-windows-x64.exe` |
+| Android 7.0 及以上，64 位 ARM | `dudu-android-arm64.apk` |
 | 全部 | `SHA256SUMS.txt`：发行版中每个文件的 SHA-256 校验和 |
 
 只有要运行[无界面守护进程](./daemon)时才需要 `dudu-daemon` 文件。没有 Intel Mac 版本，也没有 Linux 桌面版。
 
-::: warning 安装包尚未签名
-dudu 还没有 Apple Developer ID 签名，也没有 Windows 代码签名证书，所以 macOS 和 Windows 会在第一次打开时警告。请只从下载页或 GitHub Releases 下载，并在打开前核对校验和。
+::: info 签名
+macOS 版 dudu 和 macOS 版 `dudu-daemon` 用 Apple Developer ID 签名，并经过苹果公证，可以像其他下载的应用一样直接打开。Windows 版还没有签名，所以第一次运行时 Windows 会警告。请只从下载页或 GitHub Releases 下载，并在打开前核对校验和。
 :::
 
 ## 核对下载文件
@@ -40,16 +41,9 @@ Select-String dudu-windows-x64-setup.exe .\SHA256SUMS.txt
 ## macOS
 
 1. 打开 `dudu-macos-aarch64.dmg`，把 **dudu** 拖进 **应用程序**。
-2. 在访达中打开 **应用程序**，按住 Control 点按（或右键点按）**dudu**，选择 **打开**，在对话框中再点一次 **打开**。只需要做一次。
-3. 在 macOS 15（Sequoia）及以上，对话框可能只有 **完成** 和 **移到废纸篓**。点 **完成**，打开 **系统设置 → 隐私与安全性**，滚动到关于 dudu 的提示，点 **仍要打开** 并确认。
+2. 从 **应用程序** 打开 **dudu**。第一次打开时，macOS 会问你是否要打开从互联网下载的应用，点 **打开**。
 
-如果 macOS 仍然拒绝，或提示应用「已损坏，无法打开」，请移除 macOS 给下载文件加的隔离标记，然后再打开 dudu：
-
-```sh
-xattr -dr com.apple.quarantine /Applications/dudu.app
-```
-
-这只清除 dudu 的下载标记，不会改动任何系统级安全设置。
+如果 macOS 拒绝打开，文件可能不完整或不是我们发布的：请从下载页重新下载，并核对校验和。
 
 ## Windows
 
@@ -57,7 +51,7 @@ xattr -dr com.apple.quarantine /Applications/dudu.app
 2. 如果 Microsoft Defender SmartScreen 提示「Windows 已保护你的电脑」，点 **更多信息**，确认文件名无误，再点 **仍要运行**。
 3. 按安装程序的步骤完成。完成后 dudu 会出现在开始菜单中。
 
-如果你的组织禁止运行未签名的应用，请联系管理员，或[从源码构建](./build-from-source)。
+如果你的组织在 Windows 上禁止运行未签名的应用，请联系管理员，或[从源码构建](./build-from-source)。
 
 ## 安装包里包含什么
 
@@ -72,7 +66,7 @@ xattr -dr com.apple.quarantine /Applications/dudu.app
 
 ## iPhone 与 iPad
 
-手机端尚未上架 App Store，也没有 TestFlight。目前需要用 Xcode 从源码构建，见 [iPhone 与 iPad](./mobile#获取应用)。
+iPhone 和 iPad 版正在 TestFlight 公测：先从 App Store 安装 [TestFlight](https://apps.apple.com/app/testflight/id899247664)，再打开[测试链接](https://testflight.apple.com/join/nNBZmnhb)。Android 版是每个发行版里的 `dudu-android-arm64.apk`。配对方法见 [iPhone 与 iPad](./mobile#获取应用)。
 
 ## 卸载
 

@@ -33,9 +33,9 @@
 
 这些设置并不限于私有地址段。如果你只通过 HTTPS 访问网关，可以在自己的构建中收紧它们。
 
-## 未签名的安装包
+## 代码签名
 
-macOS 和 Windows 安装包目前没有代码签名。请只从[下载页](https://getdudu.app/zh/download/)或 [GitHub Releases](https://github.com/catundercar/dudu-app/releases) 下载，并[核对校验和](./install#核对下载文件)。
+macOS 版 dudu 和 macOS 版 `dudu-daemon` 用 Apple Developer ID 签名，并经过苹果公证。Windows 安装包目前还没有代码签名。请只从[下载页](https://getdudu.app/zh/download/)或 [GitHub Releases](https://github.com/catundercar/dudu-app/releases) 下载，并[核对校验和](./install#核对下载文件)。
 
 ## 报告漏洞
 

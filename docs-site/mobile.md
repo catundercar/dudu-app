@@ -9,11 +9,12 @@ The iPhone and iPad apps are remote controls for a dudu host: the desktop app on
 
 ## Getting the app
 
-The mobile apps are **not on the App Store or TestFlight** yet. Today you can:
+You can:
 
-- **Build the iOS app from source** and install it with Xcode (iOS 15 or later). See [Build from source](./build-from-source#iphone-and-ipad).
+- **Join the TestFlight beta** (iPhone and iPad, iOS 15 or later): install [TestFlight](https://apps.apple.com/app/testflight/id899247664) from the App Store, then open the [beta link](https://testflight.apple.com/join/nNBZmnhb). The app is not on the App Store itself yet.
+- **Build the iOS app from source** and install it with Xcode. See [Build from source](./build-from-source#iphone-and-ipad).
 - **Use a phone browser**: the host also serves the same mobile interface over HTTP. `dudu-daemon pair` prints a **Web Fallback URL** of the form `http://<host>:7341/?mobile=1&pair=<code>`; open it in the phone's browser and tap **Pair & Connect**.
-- **Android**: the repository has an Android build command, but no Android release. It has no built-in QR scanner and no automatic LAN discovery.
+- **Android** (7.0 or later, 64-bit ARM): download `dudu-android-arm64.apk` from the [latest release](https://github.com/catundercar/dudu-app/releases/latest). It has no built-in QR scanner and no automatic LAN discovery yet.
 
 ## 1. Choose how the phone reaches the host
 
