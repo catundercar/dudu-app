@@ -434,4 +434,80 @@ describe('Desktop app zoom shortcuts, startup restore, menu actions, and setting
     expect(container!.querySelector('[data-testid="settings-app-zoom-shortcuts"]')).toBeNull();
     expect(setZoomSpy).not.toHaveBeenCalled();
   });
+
+  it('logs a warning and rolls back appZoom state without persisting when native appSetZoom rejects', async () => {
+    vi.spyOn(tauriBridge, 'isTauri').mockReturnValue(true);
+    vi.spyOn(tauriBridge, 'isIosOrMobilePlatform').mockReturnValue(false);
+    vi.spyOn(tauriBridge, 'onAppZoomAction').mockResolvedValue(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    let failNext = false;
+    const setZoomSpy = vi.spyOn(tauriBridge, 'appSetZoom').mockImplementation(async (z) => {
+      if (failNext) {
+        throw new Error('native set_zoom rejected');
+      }
+      return z;
+    });
+
+    await act(async () => {
+      root = createRoot(container!);
+      root.render(
+        <AppProvider>
+          <ZoomHarness openSettings />
+        </AppProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    // First zoom in (100% -> 110%) succeeds and persists
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: '=', code: 'Equal', metaKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    await flushMicrotasks();
+    expect(container!.querySelector('[data-testid="zoom-readout"]')?.textContent).toBe('110%');
+    expect(container!.querySelector('[data-testid="settings-zoom-value"]')?.textContent).toBe('110%');
+    expect(localStorage.getItem(APP_ZOOM_STORAGE_KEY)).toBe('1.1');
+
+    // Second zoom in (110% -> 120%) fails in native backend: must warn, roll back UI to 110%, and keep storage at 1.1
+    failNext = true;
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { key: '=', code: 'Equal', metaKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    await flushMicrotasks();
+
+    expect(setZoomSpy).toHaveBeenLastCalledWith(1.2);
+    expect(warnSpy).toHaveBeenCalled();
+    expect(container!.querySelector('[data-testid="zoom-readout"]')?.textContent).toBe('110%');
+    expect(container!.querySelector('[data-testid="settings-zoom-value"]')?.textContent).toBe('110%');
+    expect(localStorage.getItem(APP_ZOOM_STORAGE_KEY)).toBe('1.1');
+  });
+
+  it('rolls back UI zoom to 100% if startup restore fails in native webview', async () => {
+    localStorage.setItem(APP_ZOOM_STORAGE_KEY, '1.3');
+    vi.spyOn(tauriBridge, 'isTauri').mockReturnValue(true);
+    vi.spyOn(tauriBridge, 'isIosOrMobilePlatform').mockReturnValue(false);
+    vi.spyOn(tauriBridge, 'onAppZoomAction').mockResolvedValue(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(tauriBridge, 'appSetZoom').mockRejectedValue(new Error('startup zoom failed'));
+
+    await act(async () => {
+      root = createRoot(container!);
+      root.render(
+        <AppProvider>
+          <ZoomHarness openSettings />
+        </AppProvider>,
+      );
+    });
+    await flushMicrotasks();
+
+    expect(warnSpy).toHaveBeenCalled();
+    expect(container!.querySelector('[data-testid="zoom-readout"]')?.textContent).toBe('100%');
+    expect(container!.querySelector('[data-testid="settings-zoom-value"]')?.textContent).toBe('100%');
+    // Stored preference is preserved rather than clobbered on transient startup failure
+    expect(localStorage.getItem(APP_ZOOM_STORAGE_KEY)).toBe('1.3');
+  });
 });

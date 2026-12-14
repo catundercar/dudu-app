@@ -724,9 +724,9 @@ mod desktop_app {
     }
 
     #[tauri::command]
-    pub fn app_set_zoom(window: tauri::WebviewWindow, zoom: f64) -> Result<f64, String> {
+    pub fn app_set_zoom(webview: tauri::Webview, zoom: f64) -> Result<f64, String> {
         let clamped = clamp_app_zoom(zoom);
-        window
+        webview
             .set_zoom(clamped)
             .map_err(|e| format!("failed setting app zoom: {e}"))?;
         Ok(clamped)
@@ -1118,6 +1118,16 @@ mod desktop_app {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn app_set_zoom_accepts_webview_not_webview_window() {
+            // Must take `tauri::Webview` rather than `tauri::WebviewWindow`: once the
+            // embedded workbench browser attaches a child webview via `add_child`,
+            // `window.is_webview_window()` becomes false and `WebviewWindow` command
+            // extraction fails with "current webview is not a WebviewWindow".
+            let _cmd: fn(tauri::Webview, f64) -> Result<f64, String> = app_set_zoom;
+            assert_eq!(clamp_app_zoom(1.2), 1.2);
+        }
 
         #[test]
         fn app_zoom_clamping_bounds_and_rounds_safely() {
