@@ -30,7 +30,7 @@ dudu 第一次打开、还没有任何项目时，会用四步带你完成设置
 
 | 行 | 检查什么 | 缺失时 |
 | --- | --- | --- |
-| **Python 3.9+ & pmlib** | 能加载 `pmlib` 的 Python 3.9 及以上 | **一键安装** 会下载独立的 Python 3.12（macOS：GitHub 上的 python-build-standalone；Windows：python.org 的 embeddable zip） |
+| **Python 3.9+ & pmlib** | 能加载 `pmlib` 的 Python 3.9 及以上 | **一键安装** 会下载独立的 Python 3.12（macOS 与 Linux：GitHub 上的 python-build-standalone；Windows：python.org 的 embeddable zip） |
 | **Git** | 机器上的 `git`。项目文件夹和 diff 视图需要它 | **一键安装** 在 macOS 上运行 `xcode-select --install`；在 Windows 上先尝试 `winget install Git.Git`，失败再从 GitHub 下载 MinGit |
 | **hc Terminal Engine** | 运行 Agent 终端的 Herdr Core（`hc`） | **安装到本机** 安装 dudu 内置的核心；核心版本过旧时为 **更新** |
 

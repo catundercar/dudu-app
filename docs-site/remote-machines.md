@@ -15,10 +15,6 @@ hc machine ls                            # list them
 
 `hc machine add` can copy `hc` to the other machine if it has none (`--install`) and takes `--name` to choose what to call it. When a machine asks you to sign in again, run `hc machine login <name>`. Run `hc machine --help` for the rest (`update`, `rename`, `rm`).
 
-::: tip
-The **Machines** dialog's empty state says to run `hc remote`. The command is `hc machine add`.
-:::
-
 ## What the remote machine needs
 
 - **A POSIX shell** (macOS or Linux). dudu runs its commands there with `sh`.

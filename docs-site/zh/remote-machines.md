@@ -15,10 +15,6 @@ hc machine ls                            # 列出已添加的机器
 
 `hc machine add` 可以在对方没有 `hc` 时把它复制过去（`--install`），也可以用 `--name` 指定名称。机器要求重新登录时，运行 `hc machine login <name>`。其余子命令（`update`、`rename`、`rm`）见 `hc machine --help`。
 
-::: tip
-**Machines** 对话框的空状态提示运行 `hc remote`，实际命令是 `hc machine add`。
-:::
-
 ## 远程机器需要什么
 
 - **POSIX shell**（macOS 或 Linux）。dudu 在那里用 `sh` 执行命令。
