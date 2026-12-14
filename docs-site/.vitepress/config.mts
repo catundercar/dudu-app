@@ -62,13 +62,13 @@ function sidebarEn(): DefaultTheme.SidebarItem[] {
       collapsed: true,
       items: [
         { text: 'Overview', link: '/design/' },
-        { text: 'The orchestrator (Chinese)', link: '/zh/design/orchestrator' },
+        { text: 'The orchestrator', link: '/design/orchestrator' },
         { text: 'Model selection', link: '/design/model-selection' },
-        { text: 'Cross-model advisor (Chinese)', link: '/zh/design/advisor' },
-        { text: 'Memory consolidation (Chinese)', link: '/zh/design/memory-consolidation' },
-        { text: 'Delivery reliability (Chinese)', link: '/zh/design/delivery-reliability' },
-        { text: 'Multi-repo changes (Chinese)', link: '/zh/design/multi-repo-diff' },
-        { text: 'Remote projects (Chinese)', link: '/zh/design/remote-projects' },
+        { text: 'Cross-model advisor', link: '/design/advisor' },
+        { text: 'Memory consolidation', link: '/design/memory-consolidation' },
+        { text: 'Delivery reliability', link: '/design/delivery-reliability' },
+        { text: 'Multi-repo changes', link: '/design/multi-repo-diff' },
+        { text: 'Remote projects', link: '/design/remote-projects' },
       ],
     },
   ]
@@ -111,7 +111,7 @@ function sidebarZh(): DefaultTheme.SidebarItem[] {
       items: [
         { text: '概览', link: '/zh/design/' },
         { text: '协调者主对话', link: '/zh/design/orchestrator' },
-        { text: '模型选择（英文）', link: '/design/model-selection' },
+        { text: '模型选择', link: '/zh/design/model-selection' },
         { text: '跨模型 Advisor', link: '/zh/design/advisor' },
         { text: '后台记忆整理', link: '/zh/design/memory-consolidation' },
         { text: '消息投递可靠性', link: '/zh/design/delivery-reliability' },
