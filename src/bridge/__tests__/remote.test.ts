@@ -1658,4 +1658,118 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
       }
     }
   });
+
+  it('applies DEFAULT_GATEWAY_GET_TIMEOUT_MS to refresh GET requests on native Tauri and browser fetch transports', async () => {
+    const {
+      DEFAULT_GATEWAY_GET_TIMEOUT_MS,
+      remoteAppBootstrap,
+      remotePmState,
+      remoteHcTerminals,
+      remotePmSetupStatus,
+      remotePmRemoteStates,
+      remotePmTokens,
+    } = await import('../remote');
+
+    // 1. Native Tauri transport receives DEFAULT_GATEWAY_GET_TIMEOUT_MS for all refresh GETs
+    const nativeCalls: Array<{ url: string; method: string; timeoutMs: number | null }> = [];
+    const win = window as unknown as Record<string, unknown>;
+    const prevInternals = win.__TAURI_INTERNALS__;
+    win.__TAURI_INTERNALS__ = {
+      invoke: vi.fn(
+        async (
+          cmd: string,
+          payload?: { args?: { url: string; method: string; timeoutMs: number | null } },
+        ) => {
+          if (cmd === 'gateway_http_request' && payload?.args) {
+            nativeCalls.push({
+              url: payload.args.url,
+              method: payload.args.method,
+              timeoutMs: payload.args.timeoutMs,
+            });
+            if (payload.args.url.endsWith('/api/v1/pair')) {
+              return {
+                status: 200,
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  token: 'tok-timeout-check',
+                  hostId: 'host_timeout_check',
+                  hostName: 'Host Timeout',
+                }),
+              };
+            }
+            return {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({}),
+            };
+          }
+          throw new Error(`unexpected command ${cmd}`);
+        },
+      ),
+    };
+
+    try {
+      await pairWithGateway('http://198.51.100.25:7341', '12345678', 'iPad', 'Host Timeout');
+      await Promise.all([
+        remoteAppBootstrap(),
+        remotePmState(),
+        remoteHcTerminals(false),
+        remotePmSetupStatus(),
+        remotePmRemoteStates(),
+        remotePmTokens(null, false),
+      ]);
+
+      const pairCall = nativeCalls.find((c) => c.url.endsWith('/api/v1/pair'));
+      expect(pairCall?.timeoutMs).toBe(8000);
+
+      for (const suffix of [
+        '/api/v1/bootstrap',
+        '/api/v1/state',
+        '/api/v1/hc/terminals?all=false',
+        '/api/v1/setup/status',
+        '/api/v1/remote-states',
+        '/api/v1/tokens',
+      ]) {
+        const call = nativeCalls.find((c) => c.url.endsWith(suffix));
+        expect(call, `expected native GET ${suffix}`).toBeDefined();
+        expect(call?.timeoutMs).toBe(DEFAULT_GATEWAY_GET_TIMEOUT_MS);
+      }
+    } finally {
+      if (prevInternals === undefined) {
+        delete win.__TAURI_INTERNALS__;
+      } else {
+        win.__TAURI_INTERNALS__ = prevInternals;
+      }
+    }
+
+    // 2. Browser fetch transport attaches an AbortSignal that aborts a stalled GET after DEFAULT_GATEWAY_GET_TIMEOUT_MS
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            expect(init?.signal).toBeDefined();
+            init?.signal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Aborted', 'AbortError')),
+              { once: true },
+            );
+          }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const pending = remotePmRemoteStates();
+      const settled = pending.then(
+        () => 'resolved',
+        (err: unknown) =>
+          err && typeof err === 'object' && 'name' in err
+            ? String((err as { name?: unknown }).name)
+            : String(err),
+      );
+      await vi.advanceTimersByTimeAsync(DEFAULT_GATEWAY_GET_TIMEOUT_MS + 10);
+      expect(await settled).toBe('AbortError');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

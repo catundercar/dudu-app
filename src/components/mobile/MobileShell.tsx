@@ -624,14 +624,19 @@ export function MobileShell({ initialScreen, initialQuickId }: MobileShellProps 
       await mobileHostAdapter.setActiveHostId(pairedHost.id);
       if (epoch !== hostEpochRef.current) return;
       await reloadHostsAndStatus();
-      await Promise.all([
+      if (epoch !== hostEpochRef.current) return;
+      setPairPrefill(null);
+      setScreen('home');
+      // Run post-pairing sync in the background so pairing finishes and returns
+      // to Home as soon as the host is persisted (never blocking on slow/stalled gateways).
+      void Promise.allSettled([
         refreshAll(),
         refreshRemote({ reset: true }),
-        syncTokenAnalytics(null, true),
-      ]);
-      if (epoch !== hostEpochRef.current) return;
-      await reloadHostsAndStatus();
-      setScreen('home');
+        syncTokenAnalytics(null, false),
+      ]).then(() => {
+        if (epoch !== hostEpochRef.current) return;
+        return reloadHostsAndStatus().catch(() => undefined);
+      });
     },
     [clearHostScopedMobileState, reloadHostsAndStatus, refreshAll, refreshRemote, syncTokenAnalytics],
   );
