@@ -21,6 +21,7 @@
   <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="apple-touch-icon" href="/assets/icon.png">
   <script src="/assets/lang.js"></script>
+  <script src="/assets/platform.js"></script>
   <link rel="stylesheet" href="/assets/site.css">
   <script src="/assets/release.js" defer></script>
 </head>
@@ -43,11 +44,15 @@
       <h1>一个对话，让 <span class="nb">Claude Code</span>、Codex 和 Antigravity 一起写代码</h1>
       <p class="lede">需求说一次就行。dudu 把它拆成几条线程，在你自己的电脑上同时跑；需要你拿主意的问题，会发到你的 Mac 和手机上。</p>
       <div class="cta">
-        <a class="button primary needs-release" href="/zh/download/">下载 macOS 版 <small class="version"></small></a>
+        <a class="button primary needs-release" data-for="mac" href="/zh/download/#macos">下载 macOS 版 <small class="version"></small></a>
+        <a class="button primary needs-release" data-for="windows" href="/zh/download/#windows">下载 Windows 版 <small class="version"></small></a>
+        <a class="button primary" data-for="ios" href="https://testflight.apple.com/join/nNBZmnhb">加入 iPhone 和 iPad 测试版</a>
+        <a class="button primary needs-release" data-for="android" href="/zh/download/#android">下载 Android 版 <small class="version"></small></a>
+        <a class="button primary needs-release" data-for="other" href="/zh/download/">查看全部下载</a>
         <a class="button primary no-release" href="https://github.com/catundercar/dudu-app/releases">首个版本即将发布</a>
-        <nav class="quiet"><a href="/zh/download/">Windows 及其他平台</a><a href="/docs/zh/">文档</a><a href="https://github.com/catundercar/dudu-app">源代码</a></nav>
+        <nav class="quiet"><a data-for="mac" href="/zh/download/">Windows 及其他平台</a><a data-for="windows" href="/zh/download/">macOS 及其他平台</a><a data-for="ios android" href="/zh/download/">Mac 和 Windows 版</a><a href="/docs/zh/">文档</a><a href="https://github.com/catundercar/dudu-app">源代码</a></nav>
       </div>
-      <p class="fine">免费开源，MIT 许可。</p>
+      <p class="fine">免费开源，MIT 许可。<span data-for="ios android">手机端需要连接你电脑上运行的 dudu。</span></p>
     </section>
 
     <figure class="wrap duo">

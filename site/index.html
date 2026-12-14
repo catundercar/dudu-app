@@ -21,6 +21,7 @@
   <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="apple-touch-icon" href="/assets/icon.png">
   <script src="/assets/lang.js"></script>
+  <script src="/assets/platform.js"></script>
   <link rel="stylesheet" href="/assets/site.css">
   <script src="/assets/release.js" defer></script>
 </head>
@@ -43,11 +44,15 @@
       <h1>One chat to run <span class="nb">Claude Code</span>, Codex and Antigravity together</h1>
       <p class="lede">Describe the change once. dudu splits it into threads, runs them side by side on your own computer, and sends the questions that need you to your Mac and your phone.</p>
       <div class="cta">
-        <a class="button primary needs-release" href="/download/">Download for macOS <small class="version"></small></a>
+        <a class="button primary needs-release" data-for="mac" href="/download/#macos">Download for macOS <small class="version"></small></a>
+        <a class="button primary needs-release" data-for="windows" href="/download/#windows">Download for Windows <small class="version"></small></a>
+        <a class="button primary" data-for="ios" href="https://testflight.apple.com/join/nNBZmnhb">Join the iPhone and iPad beta</a>
+        <a class="button primary needs-release" data-for="android" href="/download/#android">Download for Android <small class="version"></small></a>
+        <a class="button primary needs-release" data-for="other" href="/download/">See all downloads</a>
         <a class="button primary no-release" href="https://github.com/catundercar/dudu-app/releases">First release coming soon</a>
-        <nav class="quiet"><a href="/download/">Windows and other platforms</a><a href="/docs/">Documentation</a><a href="https://github.com/catundercar/dudu-app">Source code</a></nav>
+        <nav class="quiet"><a data-for="mac" href="/download/">Windows and other platforms</a><a data-for="windows" href="/download/">macOS and other platforms</a><a data-for="ios android" href="/download/">Mac and Windows apps</a><a href="/docs/">Documentation</a><a href="https://github.com/catundercar/dudu-app">Source code</a></nav>
       </div>
-      <p class="fine">Free and open source under the MIT license.</p>
+      <p class="fine">Free and open source under the MIT license.<span data-for="ios android"> The phone app connects to dudu running on your computer.</span></p>
     </section>
 
     <figure class="wrap duo">

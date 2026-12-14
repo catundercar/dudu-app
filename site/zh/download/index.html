@@ -45,13 +45,13 @@
       <div class="no-release note"><p><strong>首个版本正在路上。</strong>发布后本页的链接才能下载。在此之前，你可以<a href="/docs/zh/">从源码编译</a>，或者在 <a href="https://github.com/catundercar/dudu-app">GitHub 仓库</a>点 Watch → Custom → Releases 等发布通知。</p></div>
 
       <div class="grid">
-        <div class="card">
+        <div class="card" id="macos">
           <h3>macOS</h3>
           <p>Apple 芯片（M1 及以后），macOS 11 及以上。</p>
           <div class="meta">dudu-macos-aarch64.dmg</div>
           <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-macos-aarch64.dmg">下载 .dmg</a>
         </div>
-        <div class="card">
+        <div class="card" id="windows">
           <h3>Windows</h3>
           <p>Windows 10 或 11，64 位（x64）。</p>
           <div class="meta">dudu-windows-x64-setup.exe</div>
@@ -103,7 +103,7 @@ Select-String dudu-windows-x64-setup.exe .\SHA256SUMS.txt</code></pre>
       </ol>
       <p>对于新发布、下载量还少的未签名应用，SmartScreen 都会这样提示。如果你所在的组织禁止运行未签名应用，请联系管理员，或从源码编译。</p>
 
-      <section class="needs-apk">
+      <section class="needs-apk" id="android">
       <h2>Android</h2>
       <p>Android 应用和 iPhone 应用一样是手机客户端，连接你 Mac、Windows 电脑或<a href="/docs/zh/daemon">无界面守护进程</a>上运行的 dudu。需要 Android 7.0 及以上、64 位 ARM 手机（近几年的手机基本都是）。</p>
       <p><a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-android-arm64.apk">下载 APK</a></p>
@@ -114,7 +114,7 @@ Select-String dudu-windows-x64-setup.exe .\SHA256SUMS.txt</code></pre>
       <p>APK 没有上架 Google Play。它用 dudu 的发布密钥签名，以后的新版本可以直接覆盖安装；校验值在 <code>SHA256SUMS.txt</code> 里。</p>
       </section>
 
-      <h2>iPhone 和 iPad</h2>
+      <h2 id="iphone">iPhone 和 iPad</h2>
       <p>手机和平板客户端连接的是你 Mac 上运行的 dudu。在 Mac 应用侧栏底部点 <strong>Daemon</strong>（或 <strong>iOS</strong>）开始配对，手机或平板输入一次性的 8 位配对码即可加入。iPhone 和 iPad 应用已在 TestFlight 公开测试：先安装苹果的 <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a> 应用，再在 iPhone 或 iPad 上打开测试链接。</p>
       <p><a class="button primary" href="https://testflight.apple.com/join/nNBZmnhb">加入 TestFlight 测试</a></p>
 

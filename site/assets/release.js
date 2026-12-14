@@ -16,6 +16,10 @@
       var assets = (rel.assets || []).map(function (a) { return a.name; });
       if (assets.indexOf('dudu-android-arm64.apk') !== -1) root.dataset.apk = 'yes';
       document.querySelectorAll('.version').forEach(function (el) { el.textContent = rel.tag_name; });
+      // A link such as /download/#android can point at a section that was hidden
+      // until now, so the browser had nothing to scroll to on load.
+      var target = location.hash && document.getElementById(location.hash.slice(1));
+      if (target && window.scrollY === 0) target.scrollIntoView();
     })
     .catch(function () { /* offline or rate-limited: keep the links as they are */ });
 })();
