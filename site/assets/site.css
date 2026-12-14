@@ -297,3 +297,19 @@ html[data-apk="yes"] .button.needs-apk { display: inline-flex; }
   .walk figure.phone figcaption { max-width: 30em; }
   .pair { grid-template-columns: 270px minmax(0, 1fr); gap: 48px; }
 }
+
+/* Device-specific links on the home page (platform.js sets html[data-os]).
+   An element with data-for shows only on the devices it lists; without
+   JavaScript the Mac variant shows. These rules only hide, so they never
+   undo .needs-release / .no-release. */
+html:not([data-os]) [data-for]:not([data-for~="mac"]),
+html[data-os="mac"] [data-for]:not([data-for~="mac"]),
+html[data-os="windows"] [data-for]:not([data-for~="windows"]),
+html[data-os="ios"] [data-for]:not([data-for~="ios"]),
+html[data-os="android"] [data-for]:not([data-for~="android"]),
+html[data-os="other"] [data-for]:not([data-for~="other"]) { display: none; }
+/* The phone beta needs no desktop release, so it replaces the "coming soon" button. */
+html[data-os="ios"] .cta .no-release { display: none; }
+/* Keep the sticky header from covering a section reached through a #link. */
+html { scroll-padding-top: 77px; }
+@media (max-width: 560px) { html { scroll-padding-top: 116px; } }

@@ -42,13 +42,13 @@
       <div class="no-release note"><p><strong>The first release is on its way.</strong> The links on this page start working when it is published. Until then you can <a href="/docs/">build dudu from source</a>, or watch the <a href="https://github.com/catundercar/dudu-app">GitHub repository</a> (Watch → Custom → Releases).</p></div>
 
       <div class="grid">
-        <div class="card">
+        <div class="card" id="macos">
           <h3>macOS</h3>
           <p>Apple Silicon (M1 or later), macOS 11 or later.</p>
           <div class="meta">dudu-macos-aarch64.dmg</div>
           <a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-macos-aarch64.dmg">Download .dmg</a>
         </div>
-        <div class="card">
+        <div class="card" id="windows">
           <h3>Windows</h3>
           <p>Windows 10 or 11, 64-bit (x64).</p>
           <div class="meta">dudu-windows-x64-setup.exe</div>
@@ -100,7 +100,7 @@ Select-String dudu-windows-x64-setup.exe .\SHA256SUMS.txt</code></pre>
       </ol>
       <p>SmartScreen shows this warning for new, unsigned apps that few people have downloaded yet. If your organization blocks unsigned apps, ask your administrator, or build dudu from source.</p>
 
-      <section class="needs-apk">
+      <section class="needs-apk" id="android">
       <h2>Android</h2>
       <p>The Android app is a phone client, like the iPhone app: it connects to dudu running on your Mac, Windows PC or a <a href="/docs/daemon">headless daemon</a>. It needs Android 7.0 or later on a 64-bit ARM phone (almost every phone from the last several years).</p>
       <p><a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-android-arm64.apk">Download APK</a></p>
@@ -111,7 +111,7 @@ Select-String dudu-windows-x64-setup.exe .\SHA256SUMS.txt</code></pre>
       <p>The APK is not on Google Play. It is signed with the dudu release key, so later versions install over it; its checksum is in <code>SHA256SUMS.txt</code>.</p>
       </section>
 
-      <h2>iPhone and iPad</h2>
+      <h2 id="iphone">iPhone and iPad</h2>
       <p>The phone and tablet clients connect to dudu running on your Mac. In the Mac app, click <strong>Daemon</strong> (or <strong>iOS</strong>) at the bottom of the sidebar to start pairing; the phone or tablet joins with a one-time 8-digit code. The iPhone and iPad apps are in public beta on TestFlight: install Apple’s <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a> app, then open the beta link on your iPhone or iPad.</p>
       <p><a class="button primary" href="https://testflight.apple.com/join/nNBZmnhb">Join the TestFlight beta</a></p>
 

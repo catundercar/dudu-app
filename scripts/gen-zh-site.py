@@ -10,7 +10,7 @@ GH = "https://github.com/catundercar/dudu-app"
 REL = GH + "/releases/latest/download/"
 
 
-def page(slug, title, desc, main, release_js=False):
+def page(slug, title, desc, main, release_js=False, platform_js=False):
     path = "/zh/" + (slug + "/" if slug else "")
     en = "/" + (slug + "/" if slug else "")
     def nav_item(h, n):
@@ -21,6 +21,7 @@ def page(slug, title, desc, main, release_js=False):
     foot = "".join(f'        <a href="{h}">{n}</a>\n' for h, n in [
         ("/docs/zh/", "文档"), ("/zh/download/", "下载"), ("/zh/support/", "支持"), ("/zh/privacy/", "隐私"), (GH, "GitHub")])
     js = '\n  <script src="/assets/release.js" defer></script>' if release_js else ""
+    pjs = '\n  <script src="/assets/platform.js"></script>' if platform_js else ""
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -43,7 +44,7 @@ def page(slug, title, desc, main, release_js=False):
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="/assets/favicon.png">
   <link rel="apple-touch-icon" href="/assets/icon.png">
-  <script src="/assets/lang.js"></script>
+  <script src="/assets/lang.js"></script>{pjs}
   <link rel="stylesheet" href="/assets/site.css">{js}
 </head>
 <body>
@@ -79,11 +80,15 @@ HOME = f"""  <main class="home">
       <h1>一个对话，让 <span class="nb">Claude Code</span>、Codex 和 Antigravity 一起写代码</h1>
       <p class="lede">需求说一次就行。dudu 把它拆成几条线程，在你自己的电脑上同时跑；需要你拿主意的问题，会发到你的 Mac 和手机上。</p>
       <div class="cta">
-        <a class="button primary needs-release" href="/zh/download/">下载 macOS 版 <small class="version"></small></a>
+        <a class="button primary needs-release" data-for="mac" href="/zh/download/#macos">下载 macOS 版 <small class="version"></small></a>
+        <a class="button primary needs-release" data-for="windows" href="/zh/download/#windows">下载 Windows 版 <small class="version"></small></a>
+        <a class="button primary" data-for="ios" href="https://testflight.apple.com/join/nNBZmnhb">加入 iPhone 和 iPad 测试版</a>
+        <a class="button primary needs-release" data-for="android" href="/zh/download/#android">下载 Android 版 <small class="version"></small></a>
+        <a class="button primary needs-release" data-for="other" href="/zh/download/">查看全部下载</a>
         <a class="button primary no-release" href="https://github.com/catundercar/dudu-app/releases">首个版本即将发布</a>
-        <nav class="quiet"><a href="/zh/download/">Windows 及其他平台</a><a href="/docs/zh/">文档</a><a href="https://github.com/catundercar/dudu-app">源代码</a></nav>
+        <nav class="quiet"><a data-for="mac" href="/zh/download/">Windows 及其他平台</a><a data-for="windows" href="/zh/download/">macOS 及其他平台</a><a data-for="ios android" href="/zh/download/">Mac 和 Windows 版</a><a href="/docs/zh/">文档</a><a href="https://github.com/catundercar/dudu-app">源代码</a></nav>
       </div>
-      <p class="fine">免费开源，MIT 许可。</p>
+      <p class="fine">免费开源，MIT 许可。<span data-for="ios android">手机端需要连接你电脑上运行的 dudu。</span></p>
     </section>
 
     <figure class="wrap duo">
@@ -175,13 +180,13 @@ DOWNLOAD = f"""  <main class="page">
       <div class="no-release note"><p><strong>首个版本正在路上。</strong>发布后本页的链接才能下载。在此之前，你可以<a href="/docs/zh/">从源码编译</a>，或者在 <a href="{GH}">GitHub 仓库</a>点 Watch → Custom → Releases 等发布通知。</p></div>
 
       <div class="grid">
-        <div class="card">
+        <div class="card" id="macos">
           <h3>macOS</h3>
           <p>Apple 芯片（M1 及以后），macOS 11 及以上。</p>
           <div class="meta">dudu-macos-aarch64.dmg</div>
           <a class="button primary" href="{REL}dudu-macos-aarch64.dmg">下载 .dmg</a>
         </div>
-        <div class="card">
+        <div class="card" id="windows">
           <h3>Windows</h3>
           <p>Windows 10 或 11，64 位（x64）。</p>
           <div class="meta">dudu-windows-x64-setup.exe</div>
@@ -233,7 +238,7 @@ Select-String dudu-windows-x64-setup.exe .\\SHA256SUMS.txt</code></pre>
       </ol>
       <p>对于新发布、下载量还少的未签名应用，SmartScreen 都会这样提示。如果你所在的组织禁止运行未签名应用，请联系管理员，或从源码编译。</p>
 
-      <section class="needs-apk">
+      <section class="needs-apk" id="android">
       <h2>Android</h2>
       <p>Android 应用和 iPhone 应用一样是手机客户端，连接你 Mac、Windows 电脑或<a href="/docs/zh/daemon">无界面守护进程</a>上运行的 dudu。需要 Android 7.0 及以上、64 位 ARM 手机（近几年的手机基本都是）。</p>
       <p><a class="button primary" href="https://github.com/catundercar/dudu-app/releases/latest/download/dudu-android-arm64.apk">下载 APK</a></p>
@@ -244,7 +249,7 @@ Select-String dudu-windows-x64-setup.exe .\\SHA256SUMS.txt</code></pre>
       <p>APK 没有上架 Google Play。它用 dudu 的发布密钥签名，以后的新版本可以直接覆盖安装；校验值在 <code>SHA256SUMS.txt</code> 里。</p>
       </section>
 
-      <h2>iPhone 和 iPad</h2>
+      <h2 id="iphone">iPhone 和 iPad</h2>
       <p>手机和平板客户端连接的是你 Mac 上运行的 dudu。在 Mac 应用侧栏底部点 <strong>Daemon</strong>（或 <strong>iOS</strong>）开始配对，手机或平板输入一次性的 8 位配对码即可加入。iPhone 和 iPad 应用已在 TestFlight 公开测试：先安装苹果的 <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a> 应用，再在 iPhone 或 iPad 上打开测试链接。</p>
       <p><a class="button primary" href="https://testflight.apple.com/join/nNBZmnhb">加入 TestFlight 测试</a></p>
 
@@ -329,7 +334,7 @@ PRIVACY = f"""  <main class="page">
     </div>
   </main>"""
 
-page("", "dudu：让几个编码代理在你的电脑上一起做一个项目", "dudu 把一个编码任务拆开，分给 Claude Code、Codex 和 Antigravity，在你自己的电脑上同时做，需要你决定的问题会发到手机上。免费开源。", HOME, True)
+page("", "dudu：让几个编码代理在你的电脑上一起做一个项目", "dudu 把一个编码任务拆开，分给 Claude Code、Codex 和 Antigravity，在你自己的电脑上同时做，需要你决定的问题会发到手机上。免费开源。", HOME, True, platform_js=True)
 page("download", "下载 · dudu", "下载 macOS（Apple 芯片）和 Windows 版 dudu，校验文件并完成首次打开。", DOWNLOAD, True)
 page("support", "支持 · dudu", "获取 dudu 的帮助：在 GitHub Issues 报告问题和提问。", SUPPORT)
 page("privacy", "隐私政策 · dudu", "dudu 不收集你的数据：没有账号、没有统计分析、没有服务器。", PRIVACY)
