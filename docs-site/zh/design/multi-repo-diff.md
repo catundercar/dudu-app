@@ -6,12 +6,14 @@ editLink: false
 # 任务级多仓改动查看方案
 
 ::: info 设计文档
-这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/task-multi-repo-diff.md)。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
+这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/task-multi-repo-diff.md)。当前状态：**已实现（跨节点采集除外）**。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
 :::
 
 | 序号 | 日期 | 作者 | 变更 | 版本 |
 | --- | --- | --- | --- | --- |
 | 1 | 2026-12-02 | 待确认 | 初版，定义任务仓库归属、分层差异、跨端查询与验收 | 1.0 |
+
+> **状态：已实现，跨节点采集除外。** `task-diff/v1` 读模型、`--repo-entry`，以及桌面、手机和 Herdr 三端的多仓改动视图已于 2026-12-02 实现。worker 在其他机器或自托管节点上时还不能采集改动，会返回 `node_collection_unsupported`。
 
 ## 1. 从任务打开改动
 

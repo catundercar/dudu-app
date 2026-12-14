@@ -1,8 +1,8 @@
-<!-- source: c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9 -->
+<!-- source: da2808e7450efe3d7f5b7161c942333e76f7686f -->
 # Fixing the orchestrator "stuck working" problem and message/state desync at the root: architecture design
 
 > **Background**: In real use (especially when viewing a project from another machine, for example a `UTC+8` laptop connected to a `UTC-5` workstation, or when different coding agents such as `agy`, `pi`, Codex or Claude Code act as the project orchestrator), users repeatedly hit these problems: the bottom of the project conversation stays on `• • •` (working) and never goes away; sent messages show as double bubbles or never echo; a red error `Delivered to the PM terminal, but it never showed up in the conversation` appears; and leftover background processes block event delivery. Written in November 2026.
-> **Status: Implemented.** This note starts from first principles. It analyzes the harness layer, multi-agent turn adaptation, the cross-machine time/causality protocol and the frontend state machine, then gives a single-source-of-truth design and a rollout plan. In this note, "orchestrator" corresponds to `pm` in code identifiers, file paths and CLI subcommands.
+> **Status: Implemented (2026-11-23).** The pending-send queue, the v1 turn structure and the 90/300-second stuck detection were later replaced by the v2 turn reducer and message mailboxes from [`pm-stuck-root-fix.md`](pm-stuck-root-fix.md). This note starts from first principles. It analyzes the harness layer, multi-agent turn adaptation, the cross-machine time/causality protocol and the frontend state machine, then gives a single-source-of-truth design and a rollout plan. In this note, "orchestrator" corresponds to `pm` in code identifiers, file paths and CLI subcommands.
 
 ---
 

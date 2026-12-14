@@ -6,11 +6,11 @@ editLink: false
 # Background memory consolidation (`autoDream`): review and executable final design
 
 ::: info Design note (translation)
-This is an English translation of a design note from the dudu repository; the Chinese original is on [GitHub](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/auto-dream.md). It records the plan and trade-offs at the time it was written, so parts may differ from how dudu works today. For how to use dudu, follow the other pages. "PM" in the text means the orchestrator.
+This is an English translation of a design note from the dudu repository; the Chinese original is on [GitHub](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/auto-dream.md). Status today: **Implemented (automatic runs off by default)**. It records the plan and trade-offs at the time it was written, so parts may differ from how dudu works today. For how to use dudu, follow the other pages. "PM" in the text means the orchestrator.
 :::
 
 > **Background**: dudu's memory layer (`pm.py remember / recall / forget / adopt`, and the Memory page in the project view) blocks bad writes at write time with a role check, a verbatim-quote check and a deterministic `MEMORY.md` generator. Once an entry is written, though, nobody tidies it. Near-duplicate pitfalls pile up, candidates written by a worker's own memory are never taken in, and entries that point to deleted files stay. This note reviews the `autoDream` design draft of 2026-11-22 and gives a final design aligned with the current `main` (the layered `pmlib/` package). Written 2026-11-24.
-> **Status: final design, not implemented.** Verdict: **feasible after revision**. Implement it in four steps (section 5), each with acceptance checks.
+> **Status: Implemented.** The four steps in section 5 shipped on 2026-11-24: `pm.py dream run|status|apply|undo`, automatic runs (off by default, setting `memory.dream.auto`), and the status line on the Memory page. The dudu-app Memory page also has a button to run consolidation now. The review verdict in this note was "feasible after revision"; the body keeps the analysis as written.
 > In this note "orchestrator" corresponds to `pm` in code identifiers, paths and the CLI. Any coding agent (Claude Code, Codex, pi, agy, …) can be the orchestrator, a worker or the consolidation helper. When third-party agents are mentioned, only official documentation and publicly visible behavior are cited.
 
 ---

@@ -1,12 +1,12 @@
 ---
-title: "协调者主对话：工具权限与异步派发"
+title: "协调者主对话：工具权限与异步派发（含编排论文调研）"
 editLink: false
 ---
 
 # PM 主对话的工具权限与异步派发
 
 ::: info 设计文档
-这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/pm-orchestration-architecture.md)。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
+这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/pm-orchestration-architecture.md)。当前状态：**已实现**。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
 :::
 
 | 序号 | 变更人 | 主要变更 | 版本 |
@@ -14,6 +14,8 @@ editLink: false
 | 1 | 待确认 | 根据现场转写、编排研究和本仓库源码提出设计，供评审 | 1.0 |
 | 2 | 项目维护者 | 补充默认预算、共享操作契约、暂停与恢复命令和四阶段验收记录 | 1.1 |
 | 3 | 项目维护者 | 补充新旧客户端协商、登录与恢复、只读回滚及回执版本 | 1.2 |
+
+> **状态：已实现。** 受限的前台席位、持久的操作队列与后台执行器、回执和单回合预算已于 2026-12-01 实现，Herdr 项目页会显示操作状态；dudu-app 的桌面端和手机端还没有显示操作列表。第 3 节是写作时对多 Agent 编排论文和框架的调研。
 
 ## 1. 要解决什么
 
@@ -46,14 +48,14 @@ editLink: false
 
 | 位置 | 已有行为 | 本次问题在哪里 |
 | --- | --- | --- |
-| [PM 技能](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/SKILL.md)、[启动参数](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/agents/base.py) | 技能已明确禁止前台 SSH、等待和部署。Claude 的 `NARROW` 屏蔽 Edit 和 NotebookEdit，`LEAN` 限制 MCP 配置及 Chrome。 | 职责已写清。模型仍能在某些引擎取得通用执行工具，单次输出即可执行。精简上下文无法赋予跨引擎的权限保证。 |
-| [hook-pre-tool](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/hooks.py)、[调用者识别](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/caller.py) | `cmd_hook_pre_tool` 对已识别 PM 的问题工具返回硬拒绝。对列入 `PM_SHELL_TOOLS` 的工具，只有身份匹配、非后台、命令被 `detect_slow_pm_command` 归类才进入慢命令策略。默认 warn 返回 additionalContext，deny 才拒绝，off 放行。 | 正则覆盖 SSH 等若干类别，没有逐项授权、跨调用计数或总时限。未命中、后台标志、无法识别角色的路径会直接返回。把默认值改为 deny 只能影响已接入且命中的入口。 |
-| [安装器](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/setup.py)、[Codex hook 声明](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/agents/codex_hooks.py)、[pi 扩展](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pm_pi_compact.js)、[agy watcher](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/events/agy_watch.py) | Claude/Codex 安装指定 matcher，Codex 的信任摘要也含 matcher；当前清单未列 `exec_command` 或原生 agent 等待。pi 的 `tool_call` 只拦问题工具。agy 的 watcher 和 turn adapter 读取转写。 | 即使 Python 集合里有 `run_command`，本项目的安装器也没有把 agy 的原生执行前回调接到这里。转写出现时动作已经发起。对别的引擎，工具名、载荷和引擎版本是否匹配都须逐一实测。 |
-| [轮次归约](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/project/turn_reducer.py)、[监督器](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/events/supervisor.py)、[轮次存储](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/project/turn_state.py) | `_close_turn` 收轮后统计 45 秒软预算与 120 秒硬预算越界。用户轮超过软预算才排 `pending_occupation_hint`，下次投递或下次用户输入消费，默认 10 分钟最多一次。单工具的 W4 有单独的 180 秒硬阈值与恢复逻辑。 | 本轮第 2 至第 15 次调用之前都拿不到“上一轮”反馈。120 秒是这里的收轮指标，180 秒处理的是单工具挂起。连续十几个有进展的短命令可以避开单工具恢复。 |
-| [helper 启动](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/helpers/service.py)、[结果归集](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/helpers/records.py)、[worker 派发](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/workers/service.py) | `Helpers.start` 已有执行 helper 的身份限制、防嵌套、并发上限、结果记录。异步分支在拿项目锁、检查容量、分配模型、启动 hc 终端和登记记录之后，才把任务书投递交给后台。`Workers._dispatch_hc` 同样先准备线程，显式异步才把就绪等待移出。 | 推荐调用 `helper start --exec --async` 比 PM 自己执行好，但启动慢、锁竞争、模型不可用仍可能占用调用席位。只把 SSH 改成一次同步启动命令，无法承诺 3 秒释放。 |
-| [项目消息入口](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/project/turn_state.py)、[消息路由](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/messaging/router.py) | `TurnTracker.send_user_message` 已区分消息身份并入 PM 邮箱，还会查询终端状态。消息经 typed / consumed / answered 等状态流转。 | 用户消息可进队不等于 PM 可接下一轮；邮箱已接收某条聊天也不等于后台有一笔可恢复的业务操作。 |
+| [PM 技能](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/SKILL.md)、[启动参数](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/agents/base.py) | 技能已明确禁止前台 SSH、等待和部署。Claude 的 `NARROW` 屏蔽 Edit 和 NotebookEdit，`LEAN` 限制 MCP 配置及 Chrome。 | 职责已写清。模型仍能在某些引擎取得通用执行工具，单次输出即可执行。精简上下文无法赋予跨引擎的权限保证。 |
+| [hook-pre-tool](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/hooks.py)、[调用者识别](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/caller.py) | `cmd_hook_pre_tool` 对已识别 PM 的问题工具返回硬拒绝。对列入 `PM_SHELL_TOOLS` 的工具，只有身份匹配、非后台、命令被 `detect_slow_pm_command` 归类才进入慢命令策略。默认 warn 返回 additionalContext，deny 才拒绝，off 放行。 | 正则覆盖 SSH 等若干类别，没有逐项授权、跨调用计数或总时限。未命中、后台标志、无法识别角色的路径会直接返回。把默认值改为 deny 只能影响已接入且命中的入口。 |
+| [安装器](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/setup.py)、[Codex hook 声明](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/agents/codex_hooks.py)、[pi 扩展](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pm_pi_compact.js)、[agy watcher](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/events/agy_watch.py) | Claude/Codex 安装指定 matcher，Codex 的信任摘要也含 matcher；当前清单未列 `exec_command` 或原生 agent 等待。pi 的 `tool_call` 只拦问题工具。agy 的 watcher 和 turn adapter 读取转写。 | 即使 Python 集合里有 `run_command`，本项目的安装器也没有把 agy 的原生执行前回调接到这里。转写出现时动作已经发起。对别的引擎，工具名、载荷和引擎版本是否匹配都须逐一实测。 |
+| [轮次归约](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/project/turn_reducer.py)、[监督器](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/events/supervisor.py)、[轮次存储](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/project/turn_state.py) | `_close_turn` 收轮后统计 45 秒软预算与 120 秒硬预算越界。用户轮超过软预算才排 `pending_occupation_hint`，下次投递或下次用户输入消费，默认 10 分钟最多一次。单工具的 W4 有单独的 180 秒硬阈值与恢复逻辑。 | 本轮第 2 至第 15 次调用之前都拿不到“上一轮”反馈。120 秒是这里的收轮指标，180 秒处理的是单工具挂起。连续十几个有进展的短命令可以避开单工具恢复。 |
+| [helper 启动](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/helpers/service.py)、[结果归集](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/helpers/records.py)、[worker 派发](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/workers/service.py) | `Helpers.start` 已有执行 helper 的身份限制、防嵌套、并发上限、结果记录。异步分支在拿项目锁、检查容量、分配模型、启动 hc 终端和登记记录之后，才把任务书投递交给后台。`Workers._dispatch_hc` 同样先准备线程，显式异步才把就绪等待移出。 | 推荐调用 `helper start --exec --async` 比 PM 自己执行好，但启动慢、锁竞争、模型不可用仍可能占用调用席位。只把 SSH 改成一次同步启动命令，无法承诺 3 秒释放。 |
+| [项目消息入口](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/project/turn_state.py)、[消息路由](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/messaging/router.py) | `TurnTracker.send_user_message` 已区分消息身份并入 PM 邮箱，还会查询终端状态。消息经 typed / consumed / answered 等状态流转。 | 用户消息可进队不等于 PM 可接下一轮；邮箱已接收某条聊天也不等于后台有一笔可恢复的业务操作。 |
 
-已有[轮次与投递方案](./delivery-reliability)和[占用治理设计 §3.8](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/pm-stuck-root-fix.md)适合继续做观察、反馈和挂起恢复。本次新增的控制点在**工具执行前**、**发出业务回执前**和**前台回合结束处**。单次调用就能改变远端状态；事后打断或记录超时无法撤销它。
+已有[轮次与投递方案](./delivery-reliability)和[占用治理设计 §3.8](./stuck-root-fix)适合继续做观察、反馈和挂起恢复。本次新增的控制点在**工具执行前**、**发出业务回执前**和**前台回合结束处**。单次调用就能改变远端状态；事后打断或记录超时无法撤销它。
 
 ## 3. 从一手研究能借用什么
 
@@ -86,7 +88,7 @@ editLink: false
 
 | 用户意图 | 前台动作与上限 | 必须转后台的边界 |
 | --- | --- | --- |
-| 闲聊、解释刚才的决定、给出建议 | 直接用已在对话中的信息回答，零调用、零任务 | 需访仓、查远端或跑实验才有答案时，提交只读调查。讨论结束可不立项。[讨论与立项设计](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/repo-discussion-sessions.md) |
+| 闲聊、解释刚才的决定、给出建议 | 直接用已在对话中的信息回答，零调用、零任务 | 需访仓、查远端或跑实验才有答案时，提交只读调查。讨论结束可不立项。[讨论与立项设计](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/repo-discussion-sessions.md) |
 | 问「刚才那件事到哪了」 | 按项目内 ID 读一个本机快照，建议单读 ≤ 500 ms、最多 20 条 / 8 KiB，带观测时间 | 无快照就答「暂无已验证状态」；用户需要实时状态才派调查。递归扫描、远端查询及动态刷新不属于快照读取。 |
 | 明确派活、转交待审、答问题卡、取消一项操作 | 校验权限后做一次本机受理写入。需要启动、投递、合并或停止进程的后半段全部异步 | 禁止任意路径、shell 字符串、通用 CLI 透传、阻塞式 send、helper wait、查看终端屏幕和等待 native subagent。只读 SSH 同样走后台。 |
 | 指定远端、切换模型、完整排查、构建测试 | 前台仅传目标、期望态、来源消息和既有授权范围。缺少必要选择时走现有问题卡 | 有限单次操作用 exec helper；修改仓库、涉及提交/审查/合并、需长时间独立跟踪的工作用正式任务线程。审批记录仍由现有领域服务检查。 |
@@ -173,7 +175,7 @@ sequenceDiagram
 - **存储。** 建议在项目所有者机器上新增 `projects/<slug>/operations/<operation_id>.json`，记录原消息引用、类型、目标、期望态、状态、版本、尝试、执行者引用、租约及结果证据。用稳定幂等键派生 operation ID；受理时持短锁并复用 `store.write_atomic`。终态与待发结果标记同文件原子写入，避免“成功了却没有通知”。保留幂等记录覆盖最大重试/迟到窗口；队列只存业务记录，不把 helper 变成正式任务。较大实现任务仍可复用或创建已有台账任务。
 - **执行。** 状态主线为 `accepted → claimed → running → verifying → succeeded`，另有 `failed / cancelled / needs_input / uncertain`。后台按项目并发上限领取，在同一机器、同一目标项目上序列化互斥变更。跨来源项目的请求由目标所有者按同一资源键串行处理；若旧版目标端不能提供这一点，至少以目标版本校验冲突并停止。项目锁只包状态转换，启动终端、远端 I/O 和验证均在锁外。执行端拿带到期时间和递增版本的租约，每次写回核对所有者与版本。PM 换座不改 operation ID，不撤销已受理授权；worker 回报面向项目，不绑定旧 PM 终端。
 - **启动与重试。** 启动 helper/worker 时以操作 ID 标注执行实例，保存其引用。领取后、创建终端后但写引用前崩溃，都先按确定性标签认领现有实例。旧租约只能阻止旧 worker 写本地状态；对已发出的远端写，需目标端也支持幂等键或比较并交换。若不支持，恢复时优先回读期望态，无法证明安全重试则记 uncertain，停止自动重复切换。
-- **切模型的具体依赖。** 现有 `rotate` 接受 `--profile` 和 `--model`，未提供 `--kind`。无 profile 时 `resolve_rotate_target` 沿用当前 agent kind。后台应先在目标机解析可用 profile，确认其 kind、model 与请求吻合，再调用既有轮换。只有 kind 且没有合适 profile 时，需要目标端新增显式 kind 的受控轮换接口；旧版本应返回“不支持此切换”及原因，保持原席位。避免给旧引擎传一个名叫 Codex 的模型或擅自修改全局 profile。[命令签名](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/commands/manager.py) · [目标解析](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/manager/rotate.py)
+- **切模型的具体依赖。** 现有 `rotate` 接受 `--profile` 和 `--model`，未提供 `--kind`。无 profile 时 `resolve_rotate_target` 沿用当前 agent kind。后台应先在目标机解析可用 profile，确认其 kind、model 与请求吻合，再调用既有轮换。只有 kind 且没有合适 profile 时，需要目标端新增显式 kind 的受控轮换接口；旧版本应返回“不支持此切换”及原因，保持原席位。避免给旧引擎传一个名叫 Codex 的模型或擅自修改全局 profile。[命令签名](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/commands/manager.py) · [目标解析](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/manager/rotate.py)
 - **执行权限。** 给后台的是本次操作的目标与许可动作。跨项目操作需有目标项目的既有授权或明确授权记录。固定运维动作优先由类型化处理器执行；需要模型诊断时，再按只读或有限执行范围启动 helper。持有广泛机器凭据的通用执行 helper 不能充当这道权限检查。worker 的文字结果作为数据处理，不能触发下一次授权。
 - **验证。** `pm.set_agent` 先读目标项目、有效 agent 和 seat 状态，已满足直接返回证据。需变更时检查目标仍是观察到的版本，执行后回读同一项目的有效 agent、活跃 seat 和其接收状态。仅创建终端、写配置、helper 报 done、或采集到终端文本均不足以报告成功。接收状态无法验证时报告具体缺项；不要为了验收擅自给模型发送测试消息。
 - **交付、取消与故障。** 后台根据未发标记用稳定事件键 `operation_id + result_version` 经现有 Router/Mailbox 投递；接收侧按键去重，确认后清除待发标记。新用户消息优先，后台结果可直接显示；需要判断时才唤醒 PM。等待容量、暂时离线采用有限退避并展示状态，超过截止时间报告失败。尚未执行时可撤销；执行中先记取消请求，在安全点停止并回读已产生的效果，不能把“请求已收”显示为“已撤销”。只有缺少授权或必要选择才出问题卡。
@@ -206,7 +208,7 @@ Phase 3 用四种原生 CLI 和回环模型服务各测 125 条消息。每种�
 
 ## 6. 模块清单与上线顺序
 
-下列 pmlib 路径相对于 [skill 源码](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib)。新名为建议落点。共享层在本仓库维护，公开契约有变化再走已有 pmlib 导出，不直接在镜像或已安装的 skill 上分叉。
+下列 pmlib 路径相对于 [skill 源码](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib)。新名为建议落点。共享层在本仓库维护，公开契约有变化再走已有 pmlib 导出，不直接在镜像或已安装的 skill 上分叉。
 
 | 模块 | 修改职责 | 接受条件 |
 | --- | --- | --- |
@@ -290,7 +292,7 @@ pm.py turns project-a --foreground --since 24h
 | 容量、离线与权限 | 使 helper 池满、目标失联、模型无额度、目标权限不匹配、旧会话回报迟到；在接单前后分别取消。 | 可恢复失败后台有限重试；硬拒绝有准确原因。旧身份不能改状态，取消不伪造回滚，前台无 SSH 兜底。 |
 | 端到端体验 | 每个拟上线引擎分别运行至少 100 个明确派工样本，混入普通讨论、冷启动、远端延迟与连续插话；按引擎、冷热与故障分组报样本和分位数。 | 构造慢 worker 不影响前台 P95 门槛；普通讨论未被强制转作执行任务；真实测试首阶段用隔离项目，任何生产变更另行授权。 |
 
-可从 [慢命令 hook 用例](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/tests/test_hooks.py)、[时长与预算归约](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/tests/test_turn_reducer.py)、[下一轮 occupation hint](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/tests/test_turn_supervisor.py) 和 [helper 服务用例](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/tests/test_helpers_service.py) 延伸。实现阶段至少加一层真引擎的无害否定探针：替身能模拟收到 deny，只有观察执行器和临时目录才能证明引擎真的执行了 deny。
+可从 [慢命令 hook 用例](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/tests/test_hooks.py)、[时长与预算归约](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/tests/test_turn_reducer.py)、[下一轮 occupation hint](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/tests/test_turn_supervisor.py) 和 [helper 服务用例](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/tests/test_helpers_service.py) 延伸。实现阶段至少加一层真引擎的无害否定探针：替身能模拟收到 deny，只有观察执行器和临时目录才能证明引擎真的执行了 deny。
 
 ### 7.3 Phase 1–4 落地验收矩阵
 

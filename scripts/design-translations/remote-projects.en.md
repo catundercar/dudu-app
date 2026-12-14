@@ -1,8 +1,8 @@
-<!-- source: c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9 -->
+<!-- source: da2808e7450efe3d7f5b7161c942333e76f7686f -->
 # Project model and interaction upgrade: Remote machine creation, one-to-one Space, and equal multi-folder linking
 
 > **Related task**: `#375 dudu-project-remote-machine-space`  
-> **Status**: **Final (Final Approved Spec)**. The user confirmed that D1–D4 are all locked to option A. The user also decided the final design for "equal linked folders (no Primary concept, 0/1/N folders)", "Library fully decoupled from code repos", and "upgrade all folder icons to the 1.5px Linear/Lucide minimal style". Ready for implementation.
+> **Status**: **Implemented.** All three stages shipped on 2026-11-28: creating a project on a remote machine, one Space per project, and linking 0, 1 or N equal folders (no Primary). dudu-app supports the same.
 
 ---
 

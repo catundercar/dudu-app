@@ -6,11 +6,11 @@ editLink: false
 # Model Selection and Multi-Model Composition at Dispatch
 
 ::: info Design note
-This is a design note from the dudu repository; the original is on [GitHub](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/model-selection.md). It records the plan and trade-offs at the time it was written, so parts may differ from how dudu works today. For how to use dudu, follow the other pages. "PM" in the text means the orchestrator.
+This is a design note from the dudu repository; the original is on [GitHub](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/model-selection.md). Status today: **Implemented**. It records the plan and trade-offs at the time it was written, so parts may differ from how dudu works today. For how to use dudu, follow the other pages. "PM" in the text means the orchestrator.
 :::
 
 > **Background**: This design note examines how dudu's project manager chooses models for workers when dispatching tasks, and how multiple models are combined across a task's lifecycle. Written in November 2026.
-> **Status: Mostly implemented.** `mods/pm-dash/skill/scripts/pm.py` now ships four built-in profiles — `light` / `standard` / `hard` / `deep` (`dispatch --profile`) — along with a per-profile review model table, `pm.py escalate` to step up one tier after two failed review rounds, a user confirmation question card before dispatching or escalating to `deep`, `worker` / `escalations` / `rounds` fields on task records, and model badges in the `pm-project` sidebar. The sections below preserve the original design analysis and trade-offs; where details differ from the current code, `pm.py` and `mods/pm-dash/skill/SKILL.md` are authoritative.
+> **Status: Implemented.** Four built-in profiles (`light` / `standard` / `hard` / `deep`, chosen with `dispatch --profile`), a review model per profile, `pm.py escalate` with a confirmation card before `deep`, and model badges in Herdr and dudu-app shipped in November 2026. Codex reviewing Claude workers (section 4) remains an open option.
 > Model names and pricing reflect Anthropic's public documentation at the time of writing; the `kind` in any profile can be swapped to any coding agent (Claude Code, Codex, pi, etc.).
 
 References: Anthropic's [Choosing the right model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model) and [Optimizing for cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence), plus Claude Code's [advisor](https://code.claude.com/docs/en/advisor) and [model-config](https://code.claude.com/docs/en/model-config) documentation.

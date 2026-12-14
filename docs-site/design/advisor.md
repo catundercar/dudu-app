@@ -6,12 +6,14 @@ editLink: false
 # Cross-model Advisor: configuration, consultation and session reuse
 
 ::: info Design note (translation)
-This is an English translation of a design note from the dudu repository; the Chinese original is on [GitHub](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/cross-model-advisor.md). It records the plan and trade-offs at the time it was written, so parts may differ from how dudu works today. For how to use dudu, follow the other pages. "PM" in the text means the orchestrator.
+This is an English translation of a design note from the dudu repository; the Chinese original is on [GitHub](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/cross-model-advisor.md). Status today: **Implemented**. It records the plan and trade-offs at the time it was written, so parts may differ from how dudu works today. For how to use dudu, follow the other pages. "PM" in the text means the orchestrator.
 :::
 
 | No. | Date | Changed by | Change | Version |
 | --- | --- | --- | --- | --- |
 | 1 | 2026-12-01 | TBD | Organized the CLI, the project input box, config precedence and the consultation lifecycle | 1.0 |
+
+> **Status: Implemented.** `pm.py advise` and `advise config`, session reuse and budgets, and `/advisor` and `/advise` in the project input box are available in the Herdr mod and in dudu-app.
 
 ## 1. Who starts a consultation
 
@@ -130,7 +132,7 @@ sequenceDiagram
 
 | Checkpoint | Source entry | Behavior to re-check |
 | --- | --- | --- |
-| CLI arguments and result | [Command registration](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/commands/helpers.py) | The options of `advise --help` and `advise config --help` belong to different commands |
-| Config precedence | [Config resolution and update](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/helpers/config.py) | Project overrides only the count, project off, inheriting again after clear, unknown profile rejected |
-| Owner and turn | [Advisor service](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/helpers/advisor.py), [advisor test cases](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/tests/test_advisor.py) | First question creates a seat, follow-up on the same seat, rebuild after the terminal exits, budget and result ownership |
-| Menu and message | [Slash commands](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/shared/domain/slash.js), [config argument builder](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/shared/domain/advisor.js), [project input entry](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-project/main.js) | First-line indentation, empty question, explicit off and sending a consultation request |
+| CLI arguments and result | [Command registration](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/commands/helpers.py) | The options of `advise --help` and `advise config --help` belong to different commands |
+| Config precedence | [Config resolution and update](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/helpers/config.py) | Project overrides only the count, project off, inheriting again after clear, unknown profile rejected |
+| Owner and turn | [Advisor service](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/helpers/advisor.py), [advisor test cases](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/tests/test_advisor.py) | First question creates a seat, follow-up on the same seat, rebuild after the terminal exits, budget and result ownership |
+| Menu and message | [Slash commands](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/shared/domain/slash.js), [config argument builder](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/shared/domain/advisor.js), [project input entry](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-project/main.js) | First-line indentation, empty question, explicit off and sending a consultation request |

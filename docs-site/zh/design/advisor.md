@@ -6,12 +6,14 @@ editLink: false
 # 跨模型 Advisor 的配置、咨询与会话复用
 
 ::: info 设计文档
-这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/cross-model-advisor.md)。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
+这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/cross-model-advisor.md)。当前状态：**已实现**。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
 :::
 
 | 序号 | 日期 | 变更人 | 变更 | 版本 |
 | --- | --- | --- | --- | --- |
 | 1 | 2026-12-01 | 待确认 | 整理 CLI、项目输入框、配置优先级与咨询生命周期 | 1.0 |
+
+> **状态：已实现。** `pm.py advise` 与 `advise config`、会话复用与预算，以及项目输入框里的 `/advisor` 和 `/advise`，Herdr mod 和 dudu-app 都已提供。
 
 ## 1. 谁发起咨询
 
@@ -130,7 +132,7 @@ sequenceDiagram
 
 | 检查点 | 源码入口 | 可复核行为 |
 | --- | --- | --- |
-| CLI 参数与结果 | [命令注册](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/commands/helpers.py) | `advise --help` 与 `advise config --help` 的选项分属不同命令 |
-| 配置优先级 | [配置解析与更新](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/helpers/config.py) | 项目只覆盖次数、项目关闭、清除后继承、未知档位拒绝 |
-| 所有者与轮次 | [Advisor 服务](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/helpers/advisor.py)、[顾问用例](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/tests/test_advisor.py) | 首问创建、同席追问、终端退出后重建、预算和结果归属 |
-| 菜单与消息 | [斜杠命令](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/shared/domain/slash.js)、[配置参数构造](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/shared/domain/advisor.js)、[项目输入入口](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-project/main.js) | 首行缩进、空问题、显式关闭和发送咨询请求 |
+| CLI 参数与结果 | [命令注册](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/commands/helpers.py) | `advise --help` 与 `advise config --help` 的选项分属不同命令 |
+| 配置优先级 | [配置解析与更新](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/helpers/config.py) | 项目只覆盖次数、项目关闭、清除后继承、未知档位拒绝 |
+| 所有者与轮次 | [Advisor 服务](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/helpers/advisor.py)、[顾问用例](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/tests/test_advisor.py) | 首问创建、同席追问、终端退出后重建、预算和结果归属 |
+| 菜单与消息 | [斜杠命令](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/shared/domain/slash.js)、[配置参数构造](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/shared/domain/advisor.js)、[项目输入入口](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-project/main.js) | 首行缩进、空问题、显式关闭和发送咨询请求 |

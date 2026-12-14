@@ -6,12 +6,14 @@ editLink: false
 # Task-level multi-repo change view
 
 ::: info Design note (translation)
-This is an English translation of a design note from the dudu repository; the Chinese original is on [GitHub](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/task-multi-repo-diff.md). It records the plan and trade-offs at the time it was written, so parts may differ from how dudu works today. For how to use dudu, follow the other pages. "PM" in the text means the orchestrator.
+This is an English translation of a design note from the dudu repository; the Chinese original is on [GitHub](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/task-multi-repo-diff.md). Status today: **Implemented (except collection from other nodes)**. It records the plan and trade-offs at the time it was written, so parts may differ from how dudu works today. For how to use dudu, follow the other pages. "PM" in the text means the orchestrator.
 :::
 
 | No. | Date | Author | Change | Version |
 | --- | --- | --- | --- | --- |
 | 1 | 2026-12-02 | TBD | First draft: defines task repo ownership, layered diffs, cross-client queries and acceptance | 1.0 |
+
+> **Status: Implemented, except collection across nodes.** The `task-diff/v1` read model, `--repo-entry`, and the multi-repo changes view on desktop, mobile and Herdr shipped on 2026-12-02. Changes cannot be collected yet when a worker runs on another machine or a self-hosted node; that returns `node_collection_unsupported`.
 
 ## 1. Opening changes from a task
 

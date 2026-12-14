@@ -1,4 +1,4 @@
-<!-- source: c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9 -->
+<!-- source: da2808e7450efe3d7f5b7161c942333e76f7686f -->
 # Tool permissions and async dispatch in the PM main conversation
 
 | No. | Changed by | Main change | Version |
@@ -6,6 +6,8 @@
 | 1 | TBD | Design proposed for review, based on field transcripts, orchestration research and this repository's source | 1.0 |
 | 2 | Project maintainer | Added default budgets, the shared operation contract, pause and resume commands, and the four-phase acceptance record | 1.1 |
 | 3 | Project maintainer | Added old/new client negotiation, sign-in and recovery, read-only rollback, and receipt versions | 1.2 |
+
+> **Status: Implemented.** The restricted foreground seat, the durable operation queue with its background executor, receipts and the per-turn budget shipped on 2026-12-01, and the Herdr project page shows operation states; the dudu-app desktop and mobile clients do not list operations yet. Section 3 is the survey of multi-agent orchestration papers and frameworks done at the time.
 
 [TOC]
 
