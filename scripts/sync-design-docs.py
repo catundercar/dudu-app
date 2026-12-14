@@ -79,6 +79,15 @@ NOTES = [
         "about_en": "Why an orchestrator could look stuck and messages and state could drift apart, and the fix built on the ledger as the single source of truth. Implemented.",
     },
     {
+        "slug": "always-on",
+        "src": "always-on-pm-research.md",
+        "lang": "zh",
+        "title_zh": "长时间值守的协调者（Always-on PM）",
+        "title_en": "An always-on orchestrator",
+        "about_zh": "对照 Anthropic 的《Building always-on agents》，看协调者怎么做到长时间值守：计时器、发件箱、延迟放行，以及空闲时休眠、有事件再唤醒。分五步演进的方案。",
+        "about_en": "Checks dudu against Anthropic's \"Building always-on agents\" and proposes how the orchestrator can stay on duty for days: timers, an outbox, deferred approvals, and sleeping when idle until an event wakes it. A five-step plan.",
+    },
+    {
         "slug": "multi-repo-diff",
         "src": "task-multi-repo-diff.md",
         "lang": "zh",

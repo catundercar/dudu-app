@@ -24,6 +24,10 @@ How project memory is merged, de-duplicated and pruned after it is written, and 
 
 Why an orchestrator could look stuck and messages and state could drift apart, and the fix built on the ledger as the single source of truth. Implemented.
 
+## [An always-on orchestrator](./always-on) (translation)
+
+Checks dudu against Anthropic's "Building always-on agents" and proposes how the orchestrator can stay on duty for days: timers, an outbox, deferred approvals, and sleeping when idle until an event wakes it. A five-step plan.
+
 ## [Viewing a task's changes across repositories](./multi-repo-diff) (translation)
 
 How a task that touches several repositories records them, shows committed and uncommitted changes by layer, and serves them to desktop and phone.
