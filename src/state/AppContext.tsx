@@ -68,7 +68,10 @@ import {
   type PmReplyCursor,
   pmReplyCursorsEqual,
   projectDisplayName,
+  type ProjectListGroupMode,
+  readCollapsedMachineGroups,
   readPanelSizes,
+  readProjectListGroupMode,
   readQuickOpenTabs,
   readShowLibraryMemoryTabs,
   readSidePanelTabs,
@@ -98,6 +101,8 @@ import {
   type WorkbenchShellSession,
   type WorkbenchToolKind,
   withMention,
+  writeCollapsedMachineGroups,
+  writeProjectListGroupMode,
   writeStoredPmReplyCursors,
 } from '../domain';
 import {
@@ -181,6 +186,10 @@ export interface AppContextValue {
   activePage: 'project' | 'board' | 'quick';
   boardViewMode: BoardViewMode;
   setBoardViewMode: (mode: BoardViewMode) => void;
+  projectGroupMode: ProjectListGroupMode;
+  setProjectGroupMode: (mode: ProjectListGroupMode) => void;
+  collapsedMachineGroups: string[];
+  toggleMachineGroupCollapsed: (machineKey: string) => void;
   boardScopePm: string;
   headerRequest: { project: string; view: 'folders' | 'advisor' } | null;
   clearHeaderRequest: () => void;
@@ -633,6 +642,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [boardViewMode, setBoardViewModeState] = useState<BoardViewMode>(() =>
     migrateBoardViewMode(readStoredString(BOARD_VIEW_MODE_KEY, 'flow')),
   );
+  const [projectGroupMode, setProjectGroupModeState] = useState<ProjectListGroupMode>(() =>
+    readProjectListGroupMode(),
+  );
+  const [collapsedMachineGroups, setCollapsedMachineGroups] = useState<string[]>(() =>
+    readCollapsedMachineGroups(),
+  );
 
   const [activePage, setActivePage] = useState<'project' | 'board' | 'quick'>('project');
   const [boardScopePm, setBoardScopePm] = useState<string>('');
@@ -804,6 +819,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* ignore */
     }
+  }, []);
+
+  const setProjectGroupMode = useCallback((mode: ProjectListGroupMode) => {
+    const normalized: ProjectListGroupMode = mode === 'machine' ? 'machine' : 'status';
+    setProjectGroupModeState(normalized);
+    writeProjectListGroupMode(undefined, normalized);
+  }, []);
+
+  const toggleMachineGroupCollapsed = useCallback((machineKey: string) => {
+    const key = String(machineKey ?? '').trim();
+    if (!key) return;
+    setCollapsedMachineGroups((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      writeCollapsedMachineGroups(undefined, next);
+      return next;
+    });
   }, []);
 
   const toggleSidebarRef = useRef<{ mode: AdaptiveLayoutState['mode']; rightOpen: boolean }>({
@@ -2940,6 +2971,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       activePage,
       boardViewMode,
       setBoardViewMode,
+      projectGroupMode,
+      setProjectGroupMode,
+      collapsedMachineGroups,
+      toggleMachineGroupCollapsed,
       boardScopePm,
       activeProjectKey,
       activePm,
@@ -3056,6 +3091,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       activePage,
       boardViewMode,
       setBoardViewMode,
+      projectGroupMode,
+      setProjectGroupMode,
+      collapsedMachineGroups,
+      toggleMachineGroupCollapsed,
       boardScopePm,
       activeProjectKey,
       activePm,
