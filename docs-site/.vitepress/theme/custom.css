@@ -98,3 +98,15 @@
   padding: 0 0.35em;
   background: #17171c;
 }
+
+/* Diagrams rendered from ```mermaid blocks in the design notes. */
+.vp-doc .mermaid-diagram {
+  margin: 16px 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.vp-doc .mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
