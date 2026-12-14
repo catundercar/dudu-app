@@ -1074,12 +1074,66 @@ export function setActiveHostId(id: string): void {
   }
 }
 
+export interface RemoteHostRevokeResult {
+  remoteRevoked: boolean;
+  reason: 'ok' | 'already_revoked' | 'unsupported' | 'offline' | 'no_token';
+}
+
+/**
+ * Best-effort self-revocation of this device's Bearer token on the target host (`POST /api/v1/unpair`).
+ * Never throws; offline or older hosts return `{ remoteRevoked: false, reason }`.
+ */
+export async function revokeRemoteHostToken(
+  hostOrId: RemoteHostProfile | string,
+  timeoutMs = 4000,
+): Promise<RemoteHostRevokeResult> {
+  const host =
+    typeof hostOrId === 'string'
+      ? listRemoteHosts().find((h) => h.id === hostOrId) ?? null
+      : hostOrId;
+  const baseUrl = host?.baseUrl ? normalizeGatewayUrl(host.baseUrl) : '';
+  const token = String(host?.token ?? '').trim();
+  if (!baseUrl || !token) {
+    return { remoteRevoked: false, reason: 'no_token' };
+  }
+
+  try {
+    const res = await gatewayTransportFetch(
+      `${baseUrl}/api/v1/unpair`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      },
+      timeoutMs,
+    );
+    if (res.ok) {
+      return { remoteRevoked: true, reason: 'ok' };
+    }
+    if (res.status === 401) {
+      return { remoteRevoked: true, reason: 'already_revoked' };
+    }
+    if (res.status === 404 || res.status === 405) {
+      return { remoteRevoked: false, reason: 'unsupported' };
+    }
+    return { remoteRevoked: false, reason: 'offline' };
+  } catch {
+    return { remoteRevoked: false, reason: 'offline' };
+  }
+}
+
 export function removeRemoteHost(id: string): void {
   const wasActive = getActiveHostId() === id;
   const remaining = listRemoteHosts().filter((h) => h.id !== id);
   persistRemoteHosts(remaining);
   lastSeqByHost.delete(id);
   clearEtagCacheForHost(id);
+
+  if (wsConnectedHostId === id) {
+    closeRemoteWebSocket();
+  }
 
   if (wasActive) {
     clearHttpReachability();
@@ -1090,6 +1144,18 @@ export function removeRemoteHost(id: string): void {
       setActiveHostId('local');
     }
   }
+}
+
+/**
+ * Best-effort revoke this client's Bearer token on the remote host, then remove the host locally.
+ */
+export async function unpairAndRemoveRemoteHost(
+  id: string,
+  timeoutMs = 4000,
+): Promise<RemoteHostRevokeResult> {
+  const result = await revokeRemoteHostToken(id, timeoutMs);
+  removeRemoteHost(id);
+  return result;
 }
 
 function touchHostConnectedAt(hostId: string): void {
@@ -2937,6 +3003,8 @@ export const remoteGatewayBridge = {
   addOrUpdateRemoteHost,
   updateRemoteHost,
   removeRemoteHost,
+  revokeRemoteHostToken,
+  unpairAndRemoveRemoteHost,
   getConnectionStatus,
   onConnectionStatusChange,
   checkGatewayHealth,

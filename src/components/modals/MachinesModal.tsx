@@ -331,8 +331,8 @@ export function MachinesModal() {
             }}
           >
             {zh
-              ? '尚未配置远程节点。可在终端运行 hc remote 添加工作站（如 mac-mini / linux-dev），连接后会自动出现在这里。'
-              : 'No remote machines configured yet. Add a remote workstation with hc remote to inspect its status and projects here.'}
+              ? '尚未配置远程节点。可在终端运行 hc machine add 添加工作站（如 mac-mini / linux-dev），连接后会自动出现在这里。'
+              : 'No remote machines configured yet. Add a remote workstation with hc machine add to inspect its status and projects here.'}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

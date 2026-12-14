@@ -648,6 +648,74 @@ pub fn discover_network_addresses(port: u16) -> Vec<NetworkAddressInfo> {
     }]
 }
 
+pub fn is_loopback_bind_host(bind_host: &str) -> bool {
+    matches!(
+        bind_host.trim().to_ascii_lowercase().as_str(),
+        "" | "127.0.0.1" | "localhost" | "::1" | "[::1]"
+    )
+}
+
+pub fn is_pair_config_phone_reachable(config: &GatewayConfig) -> bool {
+    if config
+        .public_origin
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .is_some()
+    {
+        return true;
+    }
+    !is_loopback_bind_host(&config.bind_host)
+}
+
+fn is_loopback_url(url: &str) -> bool {
+    let trimmed = url.trim().to_ascii_lowercase();
+    let without_scheme = trimmed
+        .strip_prefix("http://")
+        .or_else(|| trimmed.strip_prefix("https://"))
+        .unwrap_or(&trimmed);
+    let authority = without_scheme.split('/').next().unwrap_or("");
+    let host = if let Some(rest) = authority.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    matches!(host, "" | "127.0.0.1" | "localhost" | "::1")
+}
+
+/// Resolve primary and optional fallback pairing URLs for a gateway config.
+/// Refuses to generate an unreachable loopback (`127.0.0.1`) pairing URL unless the caller
+/// explicitly passed `custom_base_url` or configured a `public_origin` (reverse proxy / tunnel).
+pub fn resolve_pair_urls(
+    config: &GatewayConfig,
+    addresses: &[NetworkAddressInfo],
+    custom_base_url: Option<&str>,
+) -> Result<(String, Option<String>), String> {
+    if let Some(custom) = custom_base_url.map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok((custom.to_string(), None));
+    }
+
+    if !is_pair_config_phone_reachable(config) {
+        return Err(format!(
+            "Gateway is bound to loopback ({}) with no Public Origin URL, so a phone cannot connect. \
+             Choose a Tailscale or LAN bind address (or set a Public Origin URL / pass --url) before generating a pairing code.",
+            config.bind_host.trim()
+        ));
+    }
+
+    let base_url = preferred_pair_base_url(config, addresses);
+    if is_loopback_url(&base_url) {
+        return Err(
+            "No reachable Tailscale or LAN network address was detected for pairing. \
+             Connect to a network, set a Public Origin URL, or pass --url explicitly."
+                .to_string(),
+        );
+    }
+
+    let alt_url = fallback_pair_base_url(config, addresses, &base_url);
+    Ok((base_url, alt_url))
+}
+
 pub fn preferred_pair_base_url(config: &GatewayConfig, addresses: &[NetworkAddressInfo]) -> String {
     if let Some(ref origin) = config.public_origin {
         let trimmed = origin.trim().trim_end_matches('/');
@@ -804,5 +872,79 @@ Ethernet adapter Tailscale:\r
         assert_eq!(addrs[0].ip, "100.88.12.4");
         assert_eq!(addrs[1].kind, "lan");
         assert_eq!(addrs[1].ip, "192.168.1.188");
+    }
+
+    #[test]
+    fn test_resolve_pair_urls_rejects_unreachable_loopback_and_allows_reachable_configs() {
+        let loopback_only = vec![NetworkAddressInfo {
+            name: "lo0".to_string(),
+            ip: "127.0.0.1".to_string(),
+            kind: "loopback".to_string(),
+            url: "http://127.0.0.1:7341".to_string(),
+        }];
+        let lan_and_ts = vec![
+            NetworkAddressInfo {
+                name: "utun4".to_string(),
+                ip: "100.64.10.2".to_string(),
+                kind: "tailscale".to_string(),
+                url: "http://100.64.10.2:7341".to_string(),
+            },
+            NetworkAddressInfo {
+                name: "en0".to_string(),
+                ip: "192.168.1.20".to_string(),
+                kind: "lan".to_string(),
+                url: "http://192.168.1.20:7341".to_string(),
+            },
+        ];
+
+        // Default 127.0.0.1 without public_origin -> rejected
+        let default_cfg = GatewayConfig::default();
+        let err = resolve_pair_urls(&default_cfg, &lan_and_ts, None).unwrap_err();
+        assert!(err.contains("127.0.0.1"));
+        assert!(!is_pair_config_phone_reachable(&default_cfg));
+
+        // 127.0.0.1 WITH public_origin (e.g. Cloudflare Tunnel) -> allowed
+        let tunnel_cfg = GatewayConfig {
+            public_origin: Some("https://dudu.example.com".to_string()),
+            ..GatewayConfig::default()
+        };
+        assert!(is_pair_config_phone_reachable(&tunnel_cfg));
+        assert_eq!(
+            resolve_pair_urls(&tunnel_cfg, &loopback_only, None).unwrap(),
+            ("https://dudu.example.com".to_string(), None)
+        );
+
+        // Explicit custom_base_url override -> allowed even when bound to 127.0.0.1
+        assert_eq!(
+            resolve_pair_urls(&default_cfg, &loopback_only, Some("http://127.0.0.1:7341")).unwrap(),
+            ("http://127.0.0.1:7341".to_string(), None)
+        );
+
+        // Specific LAN bind -> allowed
+        let lan_cfg = GatewayConfig {
+            bind_host: "192.168.1.20".to_string(),
+            ..GatewayConfig::default()
+        };
+        assert_eq!(
+            resolve_pair_urls(&lan_cfg, &lan_and_ts, None).unwrap(),
+            ("http://192.168.1.20:7341".to_string(), None)
+        );
+
+        // Wildcard 0.0.0.0 with interfaces -> primary tailscale + fallback LAN
+        let all_cfg = GatewayConfig {
+            bind_host: "0.0.0.0".to_string(),
+            ..GatewayConfig::default()
+        };
+        assert_eq!(
+            resolve_pair_urls(&all_cfg, &lan_and_ts, None).unwrap(),
+            (
+                "http://100.64.10.2:7341".to_string(),
+                Some("http://192.168.1.20:7341".to_string())
+            )
+        );
+
+        // Wildcard 0.0.0.0 with NO non-loopback interfaces -> rejected instead of emitting 127.0.0.1
+        let offline_err = resolve_pair_urls(&all_cfg, &loopback_only, None).unwrap_err();
+        assert!(offline_err.contains("No reachable Tailscale or LAN"));
     }
 }

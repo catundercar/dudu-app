@@ -184,6 +184,7 @@ fn is_bearer_api_path(path: &str) -> bool {
             | "/api/v1/workbench/sessions"
             | "/api/v1/workbench/frame"
             | "/api/v1/workbench/annotations/image"
+            | "/api/v1/unpair"
     )
 }
 
@@ -2038,6 +2039,29 @@ async fn get_devices(
     (StatusCode::OK, Json::<Value>(json!({ "devices": devices }))).into_response()
 }
 
+async fn post_unpair(
+    State(state): State<Arc<GatewayHttpState>>,
+    req: Request,
+) -> Response {
+    match req.extensions().get::<CallerIdentity>() {
+        Some(CallerIdentity::PairedDevice { device_id }) => {
+            match state.pairing.revoke_device(device_id) {
+                Ok(removed) => (
+                    StatusCode::OK,
+                    Json(json!({ "ok": true, "revoked": removed, "deviceId": device_id })),
+                )
+                    .into_response(),
+                Err(e) => json_err(StatusCode::INTERNAL_SERVER_ERROR, "storage_error", e),
+            }
+        }
+        _ => json_err(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Paired device token required",
+        ),
+    }
+}
+
 async fn delete_device(
     AxumPath(id): AxumPath<String>,
     State(state): State<Arc<GatewayHttpState>>,
@@ -2099,6 +2123,7 @@ pub fn build_gateway_router(state: Arc<GatewayHttpState>) -> Router {
         )
         .route("/api/v1/devices", get(get_devices))
         .route("/api/v1/devices/:id", delete(delete_device))
+        .route("/api/v1/unpair", post(post_unpair))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             invalidate_snapshots_after_write,

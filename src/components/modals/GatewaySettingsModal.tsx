@@ -25,6 +25,7 @@ import tauriBridge, {
   validateAndNormalizeGatewayUrl,
 } from '../../bridge/tauri';
 import {
+  DEFAULT_PUSH_CONFIG,
   classifyGatewayClientActivity,
   formatGatewayDateTime,
   formatGatewayListenEndpoint,
@@ -41,7 +42,7 @@ import type {
   RemoteHostProfile,
 } from '../../bridge/types';
 import { formatWorkbenchShortcut, t } from '../../domain';
-import { ot } from '../../domain/onboarding';
+import { isLoopbackHost, ot } from '../../domain/onboarding';
 import { useApp } from '../../state/AppContext';
 import { buildQrSvgPath, encodeQrMatrix } from './qrCodeSvg';
 
@@ -52,19 +53,6 @@ export interface GatewaySettingsModalProps {
 }
 
 type SettingsTab = 'pairing' | 'push' | 'preferences';
-
-const DEFAULT_PUSH_CONFIG: PushConfig = {
-  enabled: false,
-  quietWhenFocusedSecs: 30,
-  notifyBlocked: true,
-  notifyPmDialog: true,
-  notifyPmReply: false,
-  channel: 'bark',
-  barkUrl: null,
-  ntfyUrl: 'https://ntfy.sh',
-  ntfyTopic: null,
-  webhookUrl: null,
-};
 
 function useOptionalAppContext() {
   try {
@@ -288,6 +276,10 @@ export function GatewaySettingsModal({
   const [copiedUri, setCopiedUri] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [confirmingRevokeId, setConfirmingRevokeId] = useState<string | null>(null);
+  const [confirmingRemoveHostId, setConfirmingRemoveHostId] = useState<string | null>(null);
+  const [removingHostId, setRemovingHostId] = useState<string | null>(null);
+  const [removeHostNotice, setRemoveHostNotice] = useState<string>('');
 
   // Remote host switcher & pairing client state
   const [remoteHosts, setRemoteHosts] = useState<RemoteHostProfile[]>(() =>
@@ -367,6 +359,9 @@ export function GatewaySettingsModal({
     setActiveTab(initialTab);
     setGatewaySavedHint('');
     setPushFeedback(null);
+    setConfirmingRevokeId(null);
+    setConfirmingRemoveHostId(null);
+    setRemoveHostNotice('');
     setRemoteHosts(tauriBridge.listRemoteHosts());
     setActiveHostIdState(tauriBridge.getActiveHostId());
     setConnStatus(tauriBridge.getConnectionStatus());
@@ -397,12 +392,17 @@ export function GatewaySettingsModal({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
+        if (confirmingRevokeId || confirmingRemoveHostId) {
+          setConfirmingRevokeId(null);
+          setConfirmingRemoveHostId(null);
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [open, onClose]);
+  }, [open, onClose, confirmingRevokeId, confirmingRemoveHostId]);
 
   const bindAddressOptions = useMemo(() => {
     const seen = new Set<string>();
@@ -449,9 +449,39 @@ export function GatewaySettingsModal({
     return items;
   }, [status?.interfaces, bindHost, zh]);
 
+  const effectiveBindHost = bindHost.trim() || '127.0.0.1';
+  const effectivePublicOrigin = publicOrigin.trim();
+  const isLoopbackPairBlocked = isLoopbackHost(effectiveBindHost) && !effectivePublicOrigin;
+
+  const quickSwitchCandidates = useMemo(() => {
+    const out: Array<{ ip: string; kind: 'tailscale' | 'lan'; label: string }> = [];
+    let hasTs = false;
+    let hasLan = false;
+    for (const iface of status?.interfaces ?? []) {
+      if (!iface?.ip || isLoopbackHost(iface.ip)) continue;
+      if (!hasTs && (iface.kind === 'tailscale' || iface.ip.startsWith('100.'))) {
+        hasTs = true;
+        out.push({
+          ip: iface.ip,
+          kind: 'tailscale',
+          label: zh ? `切换至 Tailscale (${iface.ip})` : `Switch to Tailscale (${iface.ip})`,
+        });
+      } else if (!hasLan && iface.kind === 'lan') {
+        hasLan = true;
+        out.push({
+          ip: iface.ip,
+          kind: 'lan',
+          label: zh ? `切换至局域网 (${iface.ip})` : `Switch to LAN (${iface.ip})`,
+        });
+      }
+    }
+    return out;
+  }, [status?.interfaces, zh]);
+
   const handleSaveGateway = useCallback(
-    async (overrideEnabled?: boolean) => {
+    async (overrideEnabled?: boolean, overrideBindHost?: string) => {
       const nextEnabled = overrideEnabled ?? enabled;
+      const nextBindHost = (overrideBindHost ?? bindHost).trim() || '127.0.0.1';
       const parsedPort = Math.max(1024, Math.min(65535, Number(portInput) || 7341));
       setSavingGateway(true);
       setErrorMsg('');
@@ -459,7 +489,7 @@ export function GatewaySettingsModal({
       try {
         const updated = await tauriBridge.gatewayConfigure({
           enabled: nextEnabled,
-          bindHost: bindHost.trim() || '127.0.0.1',
+          bindHost: nextBindHost,
           port: parsedPort,
           publicOrigin: publicOrigin.trim() || null,
           hostName: hostName.trim() || null,
@@ -476,17 +506,35 @@ export function GatewaySettingsModal({
   );
 
   const handleGeneratePairCode = useCallback(async () => {
+    const cleanBind = bindHost.trim() || '127.0.0.1';
+    const cleanOrigin = publicOrigin.trim();
+    if (isLoopbackHost(cleanBind) && !cleanOrigin) {
+      setErrorMsg(
+        zh
+          ? '当前网关仅监听 127.0.0.1 且未填写公网 / 隧道地址，手机无法连接。请先选择 Tailscale 或局域网地址（或填写公网隧道地址）后再生成配对码。'
+          : 'Gateway is bound to 127.0.0.1 without a Public Origin URL, so phones cannot connect. Select a Tailscale or LAN bind address (or enter a Public Origin URL) first.',
+      );
+      return;
+    }
     setCreatingCode(true);
     setErrorMsg('');
     try {
-      if (!enabled) {
-        const parsedPort = Math.max(1024, Math.min(65535, Number(portInput) || 7341));
+      const parsedPort = Math.max(1024, Math.min(65535, Number(portInput) || 7341));
+      const cleanHostName = hostName.trim();
+      const hasUnsavedConfig =
+        !status ||
+        !status.enabled ||
+        cleanBind !== (status.bindHost || '127.0.0.1') ||
+        parsedPort !== (status.port || 7341) ||
+        (cleanOrigin || null) !== (status.publicOrigin?.trim() || null) ||
+        cleanHostName !== (status.hostName?.trim() || '');
+      if (!enabled || hasUnsavedConfig) {
         const updated = await tauriBridge.gatewayConfigure({
           enabled: true,
-          bindHost: bindHost.trim() || '0.0.0.0',
+          bindHost: cleanBind,
           port: parsedPort,
-          publicOrigin: publicOrigin.trim() || null,
-          hostName: hostName.trim() || null,
+          publicOrigin: cleanOrigin || null,
+          hostName: cleanHostName || null,
         });
         hydrateFromStatus(updated);
       }
@@ -499,7 +547,7 @@ export function GatewaySettingsModal({
     } finally {
       setCreatingCode(false);
     }
-  }, [enabled, portInput, bindHost, publicOrigin, hostName, hydrateFromStatus]);
+  }, [enabled, status, portInput, bindHost, publicOrigin, hostName, hydrateFromStatus, zh]);
 
   const handleCopyUri = useCallback(async () => {
     if (!pairCode?.uri) return;
@@ -519,6 +567,7 @@ export function GatewaySettingsModal({
       try {
         const updated = await tauriBridge.gatewayRevokeDevice(deviceId);
         hydrateFromStatus(updated);
+        setConfirmingRevokeId((cur) => (cur === deviceId ? null : cur));
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : String(err));
       } finally {
@@ -546,6 +595,7 @@ export function GatewaySettingsModal({
         setEditHostError('');
         return;
       }
+      setConfirmingRemoveHostId(null);
       setEditingHostId(host.id);
       setEditHostName(host.name);
       setEditHostUrl(host.baseUrl);
@@ -608,18 +658,33 @@ export function GatewaySettingsModal({
   );
 
   const handleRemoveRemoteHost = useCallback(
-    (targetId: string) => {
-      if (editingHostId === targetId) {
+    async (target: RemoteHostProfile) => {
+      if (removingHostId) return;
+      setRemovingHostId(target.id);
+      setRemoveHostNotice('');
+      if (editingHostId === target.id) {
         setEditingHostId(null);
         setEditHostError('');
       }
-      tauriBridge.removeRemoteHost(targetId);
-      setRemoteHosts(tauriBridge.listRemoteHosts());
-      setActiveHostIdState(tauriBridge.getActiveHostId());
-      setConnStatus(tauriBridge.getConnectionStatus());
-      void appCtx?.refreshAll();
+      try {
+        const res = await tauriBridge.unpairAndRemoveRemoteHost(target.id);
+        setConfirmingRemoveHostId((cur) => (cur === target.id ? null : cur));
+        setRemoteHosts(tauriBridge.listRemoteHosts());
+        setActiveHostIdState(tauriBridge.getActiveHostId());
+        setConnStatus(tauriBridge.getConnectionStatus());
+        if (!res.remoteRevoked && (res.reason === 'offline' || res.reason === 'unsupported')) {
+          setRemoveHostNotice(
+            zh
+              ? `已移除「${target.name}」，但当前未能联系到主机吊销令牌，建议回到主机端手动吊销。`
+              : `Removed "${target.name}" locally, but could not reach the host to revoke its token. Revoke this device on the host when online.`,
+          );
+        }
+        void appCtx?.refreshAll();
+      } finally {
+        setRemovingHostId(null);
+      }
     },
-    [appCtx, editingHostId],
+    [appCtx, editingHostId, removingHostId, zh],
   );
 
   const handleRemoteInputChange = useCallback((val: string) => {
@@ -1320,14 +1385,17 @@ export function GatewaySettingsModal({
 
                   <button
                     type="button"
+                    data-testid="gateway-generate-pair-code-btn"
                     onClick={() => void handleGeneratePairCode()}
-                    disabled={creatingCode}
+                    disabled={creatingCode || isLoopbackPairBlocked}
                     style={{
                       height: 32,
                       padding: '0 13px',
                       borderRadius: 'var(--radius-lg)',
                       backgroundColor: 'var(--solid)',
                       color: 'var(--solid-fg)',
+                      opacity: creatingCode || isLoopbackPairBlocked ? 0.45 : 1,
+                      cursor: creatingCode || isLoopbackPairBlocked ? 'not-allowed' : 'pointer',
                       fontSize: 12.5,
                       fontWeight: 600,
                       display: 'inline-flex',
@@ -1355,7 +1423,68 @@ export function GatewaySettingsModal({
                   </button>
                 </div>
 
-                {pairCode && (
+                {isLoopbackPairBlocked && (
+                  <div
+                    role="alert"
+                    data-testid="gateway-loopback-warning"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-lg)',
+                      backgroundColor: 'color-mix(in srgb, var(--ansi3) 12%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--ansi3) 34%, transparent)',
+                      color: 'var(--foreground)',
+                      fontSize: 12,
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
+                      <ShieldAlert
+                        size={15}
+                        style={{ color: 'var(--ansi3)', flexShrink: 0, marginTop: 1 }}
+                      />
+                      <span>
+                        {zh
+                          ? '当前监听地址为 127.0.0.1（仅本机可访问）且未填写公网 / 隧道地址，生成的配对码手机无法连接。请先选择 Tailscale 或局域网地址，或填写公网隧道地址。'
+                          : 'Gateway is bound to 127.0.0.1 (this machine only) with no Public Origin URL, so a phone cannot connect. Pick a Tailscale or LAN address, or set a Public Origin URL first.'}
+                      </span>
+                    </div>
+                    {quickSwitchCandidates.length > 0 && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        {quickSwitchCandidates.map((cand) => (
+                          <button
+                            key={cand.ip}
+                            type="button"
+                            data-testid={`gateway-quick-switch-${cand.kind}`}
+                            disabled={savingGateway}
+                            onClick={() => {
+                              setBindHost(cand.ip);
+                              setEnabled(true);
+                              void handleSaveGateway(true, cand.ip);
+                            }}
+                            style={{
+                              height: 27,
+                              padding: '0 10px',
+                              borderRadius: 'var(--radius-md)',
+                              backgroundColor: 'var(--surface)',
+                              border: '1px solid var(--border)',
+                              color: 'var(--foreground)',
+                              fontSize: 11.5,
+                              fontWeight: 500,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {cand.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {pairCode && !isLoopbackPairBlocked && (
                   <div
                     style={{
                       display: 'flex',
@@ -1577,27 +1706,75 @@ export function GatewaySettingsModal({
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            disabled={revokingId === dev.id}
-                            onClick={() => void handleRevokeDevice(dev.id)}
-                            style={{
-                              height: 27,
-                              padding: '0 10px',
-                              borderRadius: 'var(--radius-md)',
-                              backgroundColor: 'color-mix(in srgb, var(--ansi1) 13%, transparent)',
-                              color: 'var(--ansi1)',
-                              fontSize: 12,
-                              fontWeight: 500,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 5,
-                              flexShrink: 0,
-                            }}
-                          >
-                            <Trash2 size={12} />
-                            <span>{zh ? '吊销' : 'Revoke'}</span>
-                          </button>
+                          {confirmingRevokeId === dev.id ? (
+                            <div
+                              data-testid={`gateway-client-confirm-revoke-bar-${dev.id}`}
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}
+                            >
+                              <button
+                                type="button"
+                                data-testid={`gateway-client-cancel-revoke-${dev.id}`}
+                                disabled={revokingId === dev.id}
+                                onClick={() => setConfirmingRevokeId(null)}
+                                style={{
+                                  height: 27,
+                                  padding: '0 9px',
+                                  borderRadius: 'var(--radius-md)',
+                                  backgroundColor: 'var(--raised)',
+                                  border: '1px solid var(--border)',
+                                  color: 'var(--foreground)',
+                                  fontSize: 11.5,
+                                  fontWeight: 500,
+                                }}
+                              >
+                                {zh ? '取消' : 'Cancel'}
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`gateway-client-confirm-revoke-${dev.id}`}
+                                disabled={revokingId === dev.id}
+                                onClick={() => void handleRevokeDevice(dev.id)}
+                                style={{
+                                  height: 27,
+                                  padding: '0 10px',
+                                  borderRadius: 'var(--radius-md)',
+                                  backgroundColor: 'var(--ansi1)',
+                                  color: 'var(--on-emphasis)',
+                                  fontSize: 11.5,
+                                  fontWeight: 600,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                }}
+                              >
+                                {revokingId === dev.id && <Loader2 size={11.5} className="spinner" />}
+                                <span>{zh ? '确认吊销' : 'Confirm Revoke'}</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid={`gateway-client-revoke-${dev.id}`}
+                              disabled={revokingId === dev.id}
+                              onClick={() => setConfirmingRevokeId(dev.id)}
+                              style={{
+                                height: 27,
+                                padding: '0 10px',
+                                borderRadius: 'var(--radius-md)',
+                                backgroundColor: 'color-mix(in srgb, var(--ansi1) 13%, transparent)',
+                                color: 'var(--ansi1)',
+                                fontSize: 12,
+                                fontWeight: 500,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                                flexShrink: 0,
+                              }}
+                            >
+                              <Trash2 size={12} />
+                              <span>{zh ? '吊销' : 'Revoke'}</span>
+                            </button>
+                          )}
                         </div>
                       );
                     })}
@@ -1657,6 +1834,24 @@ export function GatewaySettingsModal({
                     <span>{zh ? '配对新主机' : 'Pair Host'}</span>
                   </button>
                 </div>
+
+                {removeHostNotice && (
+                  <div
+                    role="status"
+                    data-testid="desktop-remove-host-notice"
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'color-mix(in srgb, var(--ansi3) 12%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--ansi3) 34%, transparent)',
+                      color: 'var(--foreground)',
+                      fontSize: 11.5,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    {removeHostNotice}
+                  </div>
+                )}
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {!tauriBridge.isIosOrMobilePlatform() && (
@@ -1779,7 +1974,11 @@ export function GatewaySettingsModal({
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleRemoveRemoteHost(host.id)}
+                              data-testid={`desktop-remove-host-${host.id}`}
+                              onClick={() => {
+                                if (isEditing) handleCancelEditRemoteHost();
+                                setConfirmingRemoveHostId((cur) => (cur === host.id ? null : host.id));
+                              }}
                               aria-label={zh ? '移除主机' : 'Remove host'}
                               style={{
                                 width: 25,
@@ -1788,13 +1987,79 @@ export function GatewaySettingsModal({
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
-                                color: 'var(--dim)',
+                                backgroundColor:
+                                  confirmingRemoveHostId === host.id
+                                    ? 'color-mix(in srgb, var(--ansi1) 16%, transparent)'
+                                    : 'transparent',
+                                color: confirmingRemoveHostId === host.id ? 'var(--ansi1)' : 'var(--dim)',
                               }}
                             >
                               <Trash2 size={12.5} />
                             </button>
                           </div>
                         </div>
+
+                        {confirmingRemoveHostId === host.id && (
+                          <div
+                            data-testid={`desktop-confirm-remove-host-panel-${host.id}`}
+                            role="alert"
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 10,
+                              paddingTop: 8,
+                              borderTop: '1px solid var(--border-subtle)',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <span style={{ fontSize: 11.5, color: 'var(--foreground)' }}>
+                              {zh
+                                ? `确定移除「${host.name}」？移除前会尝试吊销主机端令牌。`
+                                : `Remove "${host.name}"? dudu will attempt to revoke this device's token on the host.`}
+                            </span>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              <button
+                                type="button"
+                                data-testid={`desktop-cancel-remove-host-${host.id}`}
+                                disabled={removingHostId === host.id}
+                                onClick={() => setConfirmingRemoveHostId(null)}
+                                style={{
+                                  height: 26,
+                                  padding: '0 10px',
+                                  borderRadius: 'var(--radius-md)',
+                                  backgroundColor: 'var(--raised)',
+                                  border: '1px solid var(--border)',
+                                  color: 'var(--foreground)',
+                                  fontSize: 11.5,
+                                }}
+                              >
+                                {zh ? '取消' : 'Cancel'}
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`desktop-confirm-remove-host-${host.id}`}
+                                disabled={removingHostId === host.id}
+                                onClick={() => void handleRemoveRemoteHost(host)}
+                                style={{
+                                  height: 26,
+                                  padding: '0 11px',
+                                  borderRadius: 'var(--radius-md)',
+                                  backgroundColor: 'var(--ansi1)',
+                                  color: 'var(--on-emphasis)',
+                                  fontSize: 11.5,
+                                  fontWeight: 600,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                }}
+                              >
+                                {removingHostId === host.id && <Loader2 size={11.5} className="spinner" />}
+                                <span>{zh ? '确认移除' : 'Confirm Remove'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         {isEditing && (
                           <div
