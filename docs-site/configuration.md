@@ -15,7 +15,7 @@ Most settings live in the app (gateway, push, preferences). This page lists the 
 
 The gateway folder is kept outside the ledger on purpose. On macOS and Linux it is created with mode `0700` and its files with `0600`. Device tokens are stored only as SHA-256 hashes.
 
-Language and theme choices are stored by the app itself.
+Language, theme, and desktop zoom choices are stored by the app itself.
 
 ### Ledger location
 
