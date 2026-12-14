@@ -56,7 +56,7 @@ On a paired phone or browser, the dialog offers only **Test**: adding, renaming,
 ## Working on a remote machine
 
 - **New project**: when you have machines, the dialog shows **Target machine**. Pick one, then add folders on that machine with its directory browser.
-- **Names**: remote items carry the machine name, for example `build-box/t7` for a terminal or `build-box/<project>` for a project. Board and inbox filters have **Host** / **Remote** options.
+- **Names and grouping**: remote items carry the machine name, for example `build-box/t7` for a terminal or `build-box/<project>` for a project. You can switch the project list between **Status** and **Machine** grouping (persisted locally) in both the desktop sidebar and mobile home view, and board/inbox filters also have **Host** / **Remote** options.
 - **What works remotely**: the coordinator and its threads, the project state, diffs (**Changes**), logs, reading files, and attachments (files you attach are sent to the remote terminal with `hc put`).
 - **Temp sessions** can run on a remote machine: choose it in the machine picker.
 - **On the phone**: remote projects show in the inbox (the **Remote** filter).

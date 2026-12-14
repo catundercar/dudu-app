@@ -4,7 +4,7 @@ A tour of the desktop app on macOS and Windows. Labels are given as they appear 
 
 ## Sidebar
 
-- **Projects** opens the board; **+** creates a project. Below it, projects are grouped (for example **Needs attention**, **Online**), with a **Wait** pill on projects that have something waiting for you.
+- **Projects** opens the board; **+** creates a project. Below it, projects are grouped by status (**Needs attention**, **Online**, **Offline**) by default, with a **Wait** pill on projects that have something waiting for you. When remote machines are configured, use the switch in the **PM** header to group projects by machine (**Local** and each remote machine, collapsible).
 - **Temp Sessions** (<kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>N</kbd>) opens [temp sessions](#temp-sessions).
 - **Agents** lists the coordinator and worker terminals with their state.
 - At the bottom: **Cost & Token Usage**, **Machines** (see [Remote machines](./remote-machines)) and **Daemon** (the [remote gateway](./mobile)).
