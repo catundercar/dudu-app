@@ -809,7 +809,7 @@ const MobileConversation: React.FC<MobileConversationViewProps> = ({
   const remoteUploadCacheRef = useRef<Map<string, string>>(new Map());
   const handledFocusNonceRef = useRef<number>(0);
 
-  // Watch `sidePanel` active tab updates triggered from `MarkdownContent` (`#12`, `thread:`, `@doc`, `@file`)
+  // Watch `sidePanel` active tab updates triggered from `MarkdownContent` (`#12`, `thread:`, `@doc`, `@file`, helper chips)
   const lastSideTabStampRef = useRef<number | null>(null);
   useEffect(() => {
     const activeTab = sidePanel.activeTabKey
@@ -827,6 +827,15 @@ const MobileConversation: React.FC<MobileConversationViewProps> = ({
         setWorkbenchTarget({
           kind: activeTab.kind === 'diff' ? 'diff' : 'thread',
           taskId: String(activeTab.payload?.taskId || activeTab.id),
+          nonce: activeTab.lastActiveAt,
+        });
+        setWorkbenchOpen(true);
+      } else if (activeTab.kind === 'helper') {
+        // Helper chips in chat (e.g. a bare `hc:t70` terminal id) open the helper detail
+        setWorkbenchTab('threads');
+        setWorkbenchTarget({
+          kind: 'helper',
+          helperKey: String(activeTab.payload?.helperKey || activeTab.id),
           nonce: activeTab.lastActiveAt,
         });
         setWorkbenchOpen(true);

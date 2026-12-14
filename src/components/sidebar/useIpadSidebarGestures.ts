@@ -50,6 +50,14 @@ export interface UseIpadSidebarGesturesOptions {
   state: IpadSidebarGestureStateSnapshot;
 }
 
+/**
+ * After a gesture commits a layout change, the snapshot in `stateRef` is stale until React
+ * re-renders. A touch that starts in that window must not pick a gesture from it (e.g. a
+ * second right-edge swipe would draw the reveal proxy over the workbench that just opened).
+ * Bounded in time so a commit that turns out to be a no-op (no re-render) never blocks touches.
+ */
+const STALE_SNAPSHOT_GUARD_MS = 500;
+
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
@@ -115,6 +123,9 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
 
   const stateRef = useRef<IpadSidebarGestureStateSnapshot>(state);
   stateRef.current = state;
+  // Bumped on every render, i.e. whenever `stateRef` is refreshed.
+  const renderSeqRef = useRef(0);
+  renderSeqRef.current += 1;
 
   const suppressScrimClickUntilRef = useRef<number>(0);
 
@@ -151,6 +162,20 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
     // Touch events keep firing at the original target even after it is detached from the DOM,
     // where they no longer bubble to `shell`; listen on the target itself for the gesture end.
     let detachedEndTarget: EventTarget | null = null;
+
+    // Render sequence and time of the last committed layout change (see STALE_SNAPSHOT_GUARD_MS).
+    let committedAtRenderSeq: number | null = null;
+    let committedAtMs = 0;
+
+    const markCommitted = () => {
+      committedAtRenderSeq = renderSeqRef.current;
+      committedAtMs = Date.now();
+    };
+
+    const isSnapshotStale = (): boolean =>
+      committedAtRenderSeq !== null &&
+      committedAtRenderSeq === renderSeqRef.current &&
+      Date.now() - committedAtMs < STALE_SNAPSHOT_GUARD_MS;
 
     let savedBodyUserSelect: string | null = null;
     let savedBodyWebkitUserSelect: string | null = null;
@@ -633,6 +658,7 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
       }
 
       const finalizeCommit = () => {
+        if (commit) markCommitted();
         if (kind === 'left-drawer-open') {
           resetDrawerInlineStyles(commit);
           if (commit) st.openLeftDrawer();
@@ -812,6 +838,7 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
           settlePendingCommit = null;
           settleKind = null;
           settleCommitted = false;
+          markCommitted();
           stateRef.current.openLeftDrawer();
           cancelDeferredDrawerReset();
           const flushDrawerReset = () => {
@@ -831,6 +858,7 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
       }
 
       if (
+        isSnapshotStale() ||
         hasActiveModalOrMenuOverlay() ||
         hasActiveWindowTextSelection() ||
         isBlockedGestureStartTarget(e.target)
@@ -914,6 +942,11 @@ export function useIpadSidebarGestures(opts: UseIpadSidebarGesturesOptions): {
 
         if (deferredDrawerTapFlush) {
           clearSettleTimer(true);
+          // The flushed commit just changed the layout this candidate was resolved against.
+          if (isSnapshotStale()) {
+            phase = 'ignored';
+            return;
+          }
         }
         cancelDeferredDrawerReset();
 

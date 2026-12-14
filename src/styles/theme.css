@@ -552,6 +552,33 @@ pre,
   font-weight: 600;
 }
 
+/* Bare terminal id (`hc:t3b6`) rendered as the readable thread / helper / session behind it.
+   Long task titles truncate with an ellipsis; the full title and the id stay in the tooltip. */
+.markdown-prose .md-terminal-ref {
+  display: inline-block;
+  max-width: min(26em, 100%);
+  vertical-align: bottom;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: start;
+}
+
+.markdown-prose .md-terminal-ref-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markdown-prose .md-terminal-ref--static {
+  color: var(--muted);
+  text-decoration: underline dotted;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
 @media (hover: hover) and (pointer: fine) {
   .markdown-prose .md-ref-link:hover,
   .markdown-prose .md-bare-thread:hover {

@@ -10,6 +10,9 @@ import {
   getActiveHostEpoch,
   getActiveHostId,
   getActiveRemoteHost,
+  remoteHcMachineCall,
+  remoteHcMachineList,
+  remoteHcMachineTest,
   getConnectionStatus,
   getWebGatewayOriginFallback,
   isAndroidPlatform,
@@ -119,6 +122,9 @@ import type {
   WorkbenchNativeSyncArgs,
   WorkbenchNativeSyncResult,
   WorkbenchPtyConnection,
+  HcMachineAddInput,
+  HcMachineOutcome,
+  HcMachineTestResult,
 } from './types';
 
 export type {
@@ -172,6 +178,8 @@ export interface OpenExternalTerminalOptions {
   terminal?: string | null;
   cwd?: string | null;
   appName?: string | null;
+  /** Run `hc machine login <name>` instead: the machine asks for a password or code. */
+  machineLogin?: string | null;
 }
 
 export interface PmExecOptions {
@@ -912,7 +920,66 @@ export async function openExternalTerminal(
     terminal: resolved.terminal ?? null,
     cwd: resolved.cwd ?? null,
     appName: resolved.appName ?? null,
+    machineLogin: resolved.machineLogin ?? null,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Remote machines (`hc machine …`). On a paired client these go to the host's gateway, which
+// lets only its owner add, rename, remove or update one.
+// ---------------------------------------------------------------------------
+
+const NOT_DESKTOP: HcMachineOutcome<never> = {
+  ok: false,
+  error: { kind: 'hc_missing', message: 'Remote machines are managed in the desktop app' },
+};
+
+export async function hcMachineList(): Promise<HcMachineOutcome> {
+  if (isRemoteModeActive()) return remoteHcMachineList();
+  if (!isTauri()) return NOT_DESKTOP;
+  return invoke<HcMachineOutcome>('hc_machine_list');
+}
+
+export async function hcMachineAdd(input: HcMachineAddInput): Promise<HcMachineOutcome> {
+  if (isRemoteModeActive()) return remoteHcMachineCall('add', { ...input });
+  if (!isTauri()) return NOT_DESKTOP;
+  return invoke<HcMachineOutcome>('hc_machine_add', { input });
+}
+
+export async function hcMachineRename(machine: string, newName: string): Promise<HcMachineOutcome> {
+  if (isRemoteModeActive()) return remoteHcMachineCall('rename', { machine, newName });
+  if (!isTauri()) return NOT_DESKTOP;
+  return invoke<HcMachineOutcome>('hc_machine_rename', { machine, newName });
+}
+
+export async function hcMachineRemove(machine: string): Promise<HcMachineOutcome> {
+  if (isRemoteModeActive()) return remoteHcMachineCall('remove', { machine });
+  if (!isTauri()) return NOT_DESKTOP;
+  return invoke<HcMachineOutcome>('hc_machine_remove', { machine });
+}
+
+export async function hcMachineUpdate(machine: string): Promise<HcMachineOutcome> {
+  if (isRemoteModeActive()) return remoteHcMachineCall('update', { machine });
+  if (!isTauri()) return NOT_DESKTOP;
+  return invoke<HcMachineOutcome>('hc_machine_update', { machine });
+}
+
+export async function hcMachineTest(machine: string): Promise<HcMachineTestResult> {
+  if (isRemoteModeActive()) return remoteHcMachineTest(machine);
+  if (!isTauri()) {
+    return {
+      machine,
+      state: null,
+      why: null,
+      version: null,
+      reachable: false,
+      latencyMs: null,
+      git: null,
+      pmlib: null,
+      error: NOT_DESKTOP.error ?? null,
+    };
+  }
+  return invoke<HcMachineTestResult>('hc_machine_test', { machine });
 }
 
 // ---------------------------------------------------------------------------
@@ -1798,6 +1865,12 @@ export const tauriBridge = {
   hcAttachRemoteSpace,
   pmRemoteStates,
   openExternalTerminal,
+  hcMachineList,
+  hcMachineAdd,
+  hcMachineRename,
+  hcMachineRemove,
+  hcMachineUpdate,
+  hcMachineTest,
   pickFolder,
   pickFiles,
   saveClipboardImage,

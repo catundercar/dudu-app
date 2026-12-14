@@ -288,6 +288,8 @@ export interface AppContextValue {
   refreshAll: () => Promise<void>;
   refreshRemote: (opts?: { reset?: boolean }) => Promise<void>;
   refreshTerminals: () => Promise<void>;
+  /** Refresh remote projects and terminals after a remote machine changed. */
+  refreshMachines: () => Promise<void>;
   /** Re-reads agent setup; resolves to the new status (null when it failed or the host changed). */
   refreshSetup: () => Promise<SetupStatusPayload | null>;
   runSetup: (opts?: { agents?: string[]; uninstall?: boolean }) => Promise<CommandResult>;
@@ -720,9 +722,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // First launch: a new user (no projects yet, setup never finished or skipped) gets the setup
   // flow; someone with projects is never interrupted. The old environment pop-up still opens by
   // itself only when setup does not and a bundled dependency is missing.
+  // Decide once the first read of this machine's projects is over (`loading`), without waiting
+  // for the remote poll: that runs `hc exec` on every paired machine (seconds, up to its timeout
+  // for one that is offline). Remote projects seen before are already counted, from the cached
+  // project list. Only a read that worked (`localFetched`) can show there are no projects: when
+  // it failed, an existing user with no cached list would look new, so setup is not opened.
   const projectCount = mergedState.pms.length;
   useEffect(() => {
-    if (firstRunCheckedRef.current || !bootstrap || !projectsLoaded) return;
+    if (firstRunCheckedRef.current || !bootstrap || loading) return;
     if (!tauriBridge.isTauri() || bootstrap.platform === 'browser') return;
     if (tauriBridge.isIosOrMobilePlatform() || tauriBridge.isRemoteModeActive()) return;
     firstRunCheckedRef.current = true;
@@ -730,7 +737,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (
       shouldAutoOpenOnboarding({
         desktopHost: true,
-        projectsLoaded,
+        projectsLoaded: localFetched,
         projectCount,
         record: readOnboardingRecord(),
       })
@@ -756,7 +763,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (missing) {
       setEnvSetupModalOpen(true);
     }
-  }, [bootstrap, projectsLoaded, projectCount]);
+  }, [bootstrap, loading, localFetched, projectCount]);
 
   const lang: Lang = useMemo(
     () => langOverride ?? normalizeLang(localState.lang ?? 'zh'),
@@ -2230,6 +2237,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [syncHostEpochIfChanged, readActiveHostId, persistProjectsSnapshot],
   );
 
+  // After a remote machine is added, renamed, removed, updated or tested: show its new state,
+  // projects and terminals at once. The remote list is reset so a renamed or removed machine's
+  // last snapshot is not kept under its old name.
+  const refreshMachines = useCallback(async () => {
+    await Promise.all([refreshRemote({ reset: true }), refreshTerminals()]);
+  }, [refreshRemote, refreshTerminals]);
+
   const refreshSetup = useCallback(async (): Promise<SetupStatusPayload | null> => {
     const { hostId: reqHostId, epoch: reqEpoch } = syncHostEpochIfChanged();
     try {
@@ -3014,6 +3028,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshAll,
       refreshRemote,
       refreshTerminals,
+      refreshMachines,
       refreshSetup,
       runSetup,
       patchPmRecord,
@@ -3121,6 +3136,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshAll,
       refreshRemote,
       refreshTerminals,
+      refreshMachines,
       refreshSetup,
       runSetup,
       patchPmRecord,
