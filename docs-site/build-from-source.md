@@ -58,7 +58,7 @@ This also works on Linux. See [Headless daemon](./daemon).
 
 ## iPhone and iPad
 
-The iOS app is not distributed yet; you build and sign it yourself.
+The iOS app is in public beta on [TestFlight](https://testflight.apple.com/join/nNBZmnhb). To build and sign it yourself:
 
 1. Install Xcode and the Rust targets:
    ```sh

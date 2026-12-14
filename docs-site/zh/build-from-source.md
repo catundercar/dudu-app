@@ -58,7 +58,7 @@ cargo build --manifest-path src-tauri/Cargo.toml --release --bin dudu-daemon
 
 ## iPhone 与 iPad
 
-iOS 应用尚未发行，需要你自己构建并签名。
+iOS 应用正在 [TestFlight](https://testflight.apple.com/join/nNBZmnhb) 公测。如果要自己构建并签名：
 
 1. 安装 Xcode 和 Rust 目标：
    ```sh

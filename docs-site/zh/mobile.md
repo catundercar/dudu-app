@@ -9,11 +9,12 @@ iPhone 和 iPad 应用是 dudu 主机的遥控器：主机可以是你 Mac（或
 
 ## 获取应用
 
-手机端**尚未上架 App Store，也没有 TestFlight**。目前可以：
+你可以：
 
-- **从源码构建 iOS 应用**，用 Xcode 安装（iOS 15 及以上）。见[从源码构建](./build-from-source#iphone-与-ipad)。
+- **加入 TestFlight 公测**（iPhone 和 iPad，iOS 15 及以上）：先从 App Store 安装 [TestFlight](https://apps.apple.com/app/testflight/id899247664)，再打开[测试链接](https://testflight.apple.com/join/nNBZmnhb)。应用还没有正式上架 App Store。
+- **从源码构建 iOS 应用**，用 Xcode 安装。见[从源码构建](./build-from-source#iphone-与-ipad)。
 - **用手机浏览器**：主机也会通过 HTTP 提供同样的手机界面。`dudu-daemon pair` 会打印一个 **Web Fallback URL**，形如 `http://<host>:7341/?mobile=1&pair=<code>`；在手机浏览器里打开它，点 **配对连接**。
-- **Android**：仓库里有 Android 构建命令，但没有 Android 发行版。它没有内置扫码，也没有局域网自动发现。
+- **Android**（7.0 及以上，64 位 ARM）：从[最新发行版](https://github.com/catundercar/dudu-app/releases/latest)下载 `dudu-android-arm64.apk`。它还没有内置扫码，也没有局域网自动发现。
 
 ## 1. 选择手机访问主机的方式
 

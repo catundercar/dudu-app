@@ -9,7 +9,7 @@
   tar -xzf dudu-daemon-macos-aarch64.tar.gz
   ./dudu-daemon --version
   ```
-  这个二进制没有签名。如果 macOS 拦截它，用 `xattr -d com.apple.quarantine dudu-daemon` 清除下载标记。
+  这个二进制用 Apple Developer ID 签名，并经过苹果公证。
 - **Windows x64**：同一个发行版中的 `dudu-daemon-windows-x64.exe`。
 - **其他系统**（Linux）：从源码构建，见[从源码构建](./build-from-source#无界面守护进程)。
 

@@ -33,9 +33,9 @@ Because the gateway speaks plain HTTP on LAN and Tailscale addresses, the mobile
 
 These settings are not limited to private address ranges. If you only reach your gateway over HTTPS, you can tighten them in your own builds.
 
-## Unsigned builds
+## Code signing
 
-The macOS and Windows builds are not code-signed yet. Download them only from the [download page](https://getdudu.app/download/) or [GitHub Releases](https://github.com/catundercar/dudu-app/releases) and [check the checksum](./install#check-the-download).
+The macOS app and `dudu-daemon` for macOS are signed with an Apple Developer ID and notarized by Apple. The Windows builds are not code-signed yet. Download them only from the [download page](https://getdudu.app/download/) or [GitHub Releases](https://github.com/catundercar/dudu-app/releases) and [check the checksum](./install#check-the-download).
 
 ## Reporting a vulnerability
 

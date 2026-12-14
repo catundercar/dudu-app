@@ -7,7 +7,7 @@ Start with the built-in checks:
 
 ## Installing and opening
 
-**macOS says dudu "can't be opened" or "is damaged".** The build is not signed with an Apple Developer ID yet. Control-click → **Open**, or **Open Anyway** in **System Settings → Privacy & Security**, or clear the quarantine flag with `xattr -dr com.apple.quarantine /Applications/dudu.app`. See [Install](./install#macos).
+**macOS says dudu "can't be opened" or "is damaged".** The macOS app is signed with an Apple Developer ID and notarized, so this usually means the download is incomplete or did not come from us. Download it again from the [download page](https://getdudu.app/download/) and [check the checksum](./install#check-the-download). See [Install](./install#macos).
 
 **Windows shows "Windows protected your PC".** Click **More info**, then **Run anyway**.
 

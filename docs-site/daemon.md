@@ -9,7 +9,7 @@
   tar -xzf dudu-daemon-macos-aarch64.tar.gz
   ./dudu-daemon --version
   ```
-  The binary is not signed. If macOS blocks it, clear the download flag with `xattr -d com.apple.quarantine dudu-daemon`.
+  The binary is signed with an Apple Developer ID and notarized by Apple.
 - **Windows x64**: `dudu-daemon-windows-x64.exe` from the same release.
 - **Other systems** (Linux): build it from source, see [Build from source](./build-from-source#headless-daemon).
 
