@@ -1,8 +1,8 @@
-<!-- source: c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9 -->
+<!-- source: da2808e7450efe3d7f5b7161c942333e76f7686f -->
 # 派发时的模型选择与多模型组合
 
 > **背景**：本设计笔记研究 dudu 的协调者在派发任务时如何为 worker 选择模型，以及如何在一个任务的生命周期内组合多个模型。写于 2026 年 11 月。
-> **状态：基本已实现。** `mods/pm-dash/skill/scripts/pm.py` 现已内置四个档位：`light` / `standard` / `hard` / `deep`（`dispatch --profile`），并附带按档位划分的审查模型表；两轮审查失败后，`pm.py escalate` 可升一档；派发或升档到 `deep` 之前，会先弹出用户确认的问题卡；任务记录新增 `worker` / `escalations` / `rounds` 字段；`pm-project` 侧边栏显示模型徽标。下文保留了最初的设计分析和权衡；若细节与当前代码不一致，以 `pm.py` 和 `mods/pm-dash/skill/SKILL.md` 为准。
+> **状态：已实现。** 四个内置档位（`light` / `standard` / `hard` / `deep`，用 `dispatch --profile` 选择）、每个档位的审查模型、升到 `deep` 前先弹确认卡的 `pm.py escalate`，以及 Herdr 和 dudu-app 里的模型标记，都已在 2026 年 11 月上线。第 4 节提到的「用 Codex 审查 Claude worker」仍是未定的选项。
 > 模型名称和价格以撰写时 Anthropic 的公开文档为准；任何档位中的 `kind` 都可以换成任意编码 agent（Claude Code、Codex、pi 等）。
 
 参考资料：Anthropic 的 [Choosing the right model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model) 和 [Optimizing for cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence)，以及 Claude Code 的 [advisor](https://code.claude.com/docs/en/advisor) 和 [model-config](https://code.claude.com/docs/en/model-config) 文档。

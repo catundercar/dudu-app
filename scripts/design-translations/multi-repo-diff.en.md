@@ -1,9 +1,11 @@
-<!-- source: c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9 -->
+<!-- source: da2808e7450efe3d7f5b7161c942333e76f7686f -->
 # Task-level multi-repo change view
 
 | No. | Date | Author | Change | Version |
 | --- | --- | --- | --- | --- |
 | 1 | 2026-12-02 | TBD | First draft: defines task repo ownership, layered diffs, cross-client queries and acceptance | 1.0 |
+
+> **Status: Implemented, except collection across nodes.** The `task-diff/v1` read model, `--repo-entry`, and the multi-repo changes view on desktop, mobile and Herdr shipped on 2026-12-02. Changes cannot be collected yet when a worker runs on another machine or a self-hosted node; that returns `node_collection_unsupported`.
 
 [TOC]
 

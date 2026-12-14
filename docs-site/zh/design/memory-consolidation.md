@@ -6,11 +6,11 @@ editLink: false
 # 后台记忆整理（`autoDream`）：审查结论与可执行定稿
 
 ::: info 设计文档
-这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/auto-dream.md)。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
+这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/auto-dream.md)。当前状态：**已实现（自动整理默认关闭）**。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
 :::
 
 > **背景**：dudu 的记忆层（`pm.py remember / recall / forget / adopt`，项目页的 Memory 页）在写入时靠角色检查、原话核对和确定性的 `MEMORY.md` 生成挡住坏写入，但写进去以后没有人整理：近似重复的踩坑越积越多，worker 自带记忆写下的候选没人收编，指向已删除文件的条目一直留着。本文审查 2026-11-22 的 `autoDream` 设计草稿，并给出对齐到当前 `main`（`pmlib/` 分层包）的定稿。撰写于 2026-11-24。
-> **状态：设计定稿，未实现。** 裁决：**修订后可行**。按第 5 节分四步实现，每步有验收标准。
+> **状态：已实现。** 第 5 节的四步已于 2026-11-24 实现：`pm.py dream run|status|apply|undo`、自动触发（默认关闭，配置项 `memory.dream.auto`）、Memory 页的状态行。dudu-app 的 Memory 页另外提供了立即整理的按钮。本文的审查裁决是「修订后可行」，正文保留写作时的分析。
 > 文中“协调者”在代码标识符、路径和 CLI 里对应 `pm`。任何编码 agent（Claude Code、Codex、pi、agy……）都可以当协调者、worker 或整理 helper；提到第三方 agent 时只引用官方文档和公开可见的行为。
 
 ---

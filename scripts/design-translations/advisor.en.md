@@ -1,9 +1,11 @@
-<!-- source: c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9 -->
+<!-- source: da2808e7450efe3d7f5b7161c942333e76f7686f -->
 # Cross-model Advisor: configuration, consultation and session reuse
 
 | No. | Date | Changed by | Change | Version |
 | --- | --- | --- | --- | --- |
 | 1 | 2026-12-01 | TBD | Organized the CLI, the project input box, config precedence and the consultation lifecycle | 1.0 |
+
+> **Status: Implemented.** `pm.py advise` and `advise config`, session reuse and budgets, and `/advisor` and `/advise` in the project input box are available in the Herdr mod and in dudu-app.
 
 [TOC]
 

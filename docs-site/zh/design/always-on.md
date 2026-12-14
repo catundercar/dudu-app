@@ -6,12 +6,14 @@ editLink: false
 # Always-on PM：Anthropic《Building always-on agents》调研与 Dudu PM 演进方案
 
 ::: info 设计文档
-这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/always-on-pm-research.md)。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
+这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/always-on-pm-research.md)。当前状态：**已实现**。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
 :::
 
 | 序号 | 日期 | 作者 | 变更 | 版本 |
 | --- | --- | --- | --- | --- |
 | 1 | 2026-12-05 | 待确认 | 初版：原文拆解、源码对照、根因映射、分阶段蓝图，供产品和研发评审 | 1.0 |
+
+> **状态：已实现。** 本文写于 2026-12-05，当时是只读调研。第 5 节的 P0–P4 已在 2026 年 12 月上旬全部实现：常驻服务托管、计时器、发件箱与 24 小时搁置提醒、延迟审批、协调者空闲休眠与唤醒。和本文不同的地方：休眠对每个项目默认开启；P0 遇到常驻服务时直接说明拒绝原因，不弹问题卡；界面上还没有「协调者休眠中」的标识。
 
 **结论先行。** 原文最重要的一句是：「always-on agent 其实并不 always on，这只是对用户体验的描述」。Dudu 的事件总线已经和原文的 Event Inbox 对齐：有每端点邮箱、Deliverer 合批、幂等键、唯一打字者和崩溃恢复。缺口在另一面：**项目 PM 的运行态仍是一个长期存活的 PTY 进程**，原文的「run 结束即睡」没有落到 PM 上。由此带来四个现象，各有代码依据：上下文越滚越大，只能靠压缩兜底；PM 子树里的长驻服务卡住轮转退休；等待类需求没有持久的计时器可用，只能事后拦截；人工审批和提醒没有节流发件箱。
 
@@ -80,17 +82,17 @@ editLink: false
 
 | 原语 | Dudu 现有实现 | 证据 | 对齐程度 |
 | --- | --- | --- | --- |
-| **Inbox：持久化与状态** | 每个端点一个追加写的分段 `MailboxStore`，`seq` 单调递增。状态有 accepted、typed、consumed、answered、failed、expired、superseded，带 attempts 计数，支持崩溃恢复 | [mailbox.py](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/messaging/mailbox.py) | ✅ |
-| **Inbox：唯一 worker** | 每个端点一把 `typist.lock` 租约，只有一个打字者；Swarm 成员也不许往别人的终端打字 | [typist.py](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/messaging/typist.py)、`docs/design/cross-vendor-swarm.md`（Swarm 分支） | ✅ |
-| **Inbox：合批与幂等** | Deliverer 等 PM 空闲后合批，幂等键为 `batch:{slug}:{start}-{end}`；正在发送或结果未定的批次既不被取代也不被叠加（「否则事件会被打两遍」）；更宽的批次取代旧批次 | [deliverer.py:306](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/events/deliverer.py)、`look()` 第 517–518 行 | ✅ 对应原文的「合批进一次 run」 |
-| **Inbox：事件驱动唤醒** | `run()` 监听 `conversation.jsonl`、注册、tasks/ 目录和 urgent 唤醒文件（`deliver_wake`，即入队就唤醒），另有定期对账兜底漏掉的通知；空闲时只刷新心跳，不轮询 `hc get` | deliverer.py:223–304、[home.py:458](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/home.py) | ✅ |
-| **Inbox：快速回执** | 操作队列 `Operations.accept` 先落 SQLite、给回执，再由后台执行；`PROJECT_CONCURRENCY = 1`，`QUEUE_LIMIT = 128` | [operations.py](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/project/operations.py)、[编排设计 §5.2](./orchestrator) | ✅ 对应「handler 快速确认」 |
-| **Memory** | 项目对话 `conversation.jsonl`、台账 `tasks/`、`decisions.md`、记忆分层（类型和主题）、Library、引导式压缩（PreCompact 加 `SessionStart[compact]` 注入磁盘真值）、auto-dream | [轮换与压缩调研](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/research/rotation-vs-compaction.md)、[auto-dream](./memory-consolidation)、[launch.py:29–31](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/manager/launch.py) | ✅ 原文的「压缩前先写 memory」已做到 |
-| **Permissions：硬护栏** | `hook-pre-tool` 对已注册 PM 的等待、sleep、编辑、后台和越界执行直接拒绝（#592）；Agy 原生钩子已接入（#630） | [hooks.py:432、532](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/hooks.py)、`evidence/pm-rotation-monitor-exit`（轮转监控证据） | ⚠️ 这是**拦截**，还不是**延迟放行** |
+| **Inbox：持久化与状态** | 每个端点一个追加写的分段 `MailboxStore`，`seq` 单调递增。状态有 accepted、typed、consumed、answered、failed、expired、superseded，带 attempts 计数，支持崩溃恢复 | [mailbox.py](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/messaging/mailbox.py) | ✅ |
+| **Inbox：唯一 worker** | 每个端点一把 `typist.lock` 租约，只有一个打字者；Swarm 成员也不许往别人的终端打字 | [typist.py](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/messaging/typist.py)、`docs/design/cross-vendor-swarm.md`（Swarm 分支） | ✅ |
+| **Inbox：合批与幂等** | Deliverer 等 PM 空闲后合批，幂等键为 `batch:{slug}:{start}-{end}`；正在发送或结果未定的批次既不被取代也不被叠加（「否则事件会被打两遍」）；更宽的批次取代旧批次 | [deliverer.py:306](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/events/deliverer.py)、`look()` 第 517–518 行 | ✅ 对应原文的「合批进一次 run」 |
+| **Inbox：事件驱动唤醒** | `run()` 监听 `conversation.jsonl`、注册、tasks/ 目录和 urgent 唤醒文件（`deliver_wake`，即入队就唤醒），另有定期对账兜底漏掉的通知；空闲时只刷新心跳，不轮询 `hc get` | deliverer.py:223–304、[home.py:458](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/home.py) | ✅ |
+| **Inbox：快速回执** | 操作队列 `Operations.accept` 先落 SQLite、给回执，再由后台执行；`PROJECT_CONCURRENCY = 1`，`QUEUE_LIMIT = 128` | [operations.py](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/project/operations.py)、[编排设计 §5.2](./orchestrator) | ✅ 对应「handler 快速确认」 |
+| **Memory** | 项目对话 `conversation.jsonl`、台账 `tasks/`、`decisions.md`、记忆分层（类型和主题）、Library、引导式压缩（PreCompact 加 `SessionStart[compact]` 注入磁盘真值）、auto-dream | [轮换与压缩调研](./rotation-vs-compaction)、[auto-dream](./memory-consolidation)、[launch.py:29–31](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/manager/launch.py) | ✅ 原文的「压缩前先写 memory」已做到 |
+| **Permissions：硬护栏** | `hook-pre-tool` 对已注册 PM 的等待、sleep、编辑、后台和越界执行直接拒绝（#592）；Agy 原生钩子已接入（#630） | [hooks.py:432、532](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/hooks.py)、`evidence/pm-rotation-monitor-exit`（轮转监控证据） | ⚠️ 这是**拦截**，还不是**延迟放行** |
 | **Permissions：问题卡** | `update --status blocked --option` 生成卡片，用户的答复回到项目对话、触发投递 | `ledger/question.py` | ⚠️ 用于 PM 问用户；worker 自己的原生权限对话框仍停在活终端上 |
 | **休眠与唤醒（Swarm P2）** | 成员运行态分 `working / waiting / stopped / killed`。回合结束时 `save_checkpoint` 记下 `checkpoint_seq`；空闲超过 `idle_ttl_s`（默认 600）、没有待办、原生会话可 resume 时，`stop()` 只结束进程，会话、工作树和检查点都保留；`can_cold_wake` 校验检查点代次；`wake` 用 `wake_attempt` 去重，「调度器再看到同一条未读帖子时，不能再起一个进程」 | `dev/swarm-p4-monitor-ui:swarm/lifecycle.py` 中 `stop` 第 327 行、`reconcile` 第 509 行、`can_cold_wake` 第 624 行；`swarm/handoff.py:save_checkpoint` | ✅ **这就是原文的 sleep/wake，只是对象是 worker** |
-| **休眠（Quick）** | QuickSession 的 PTY 空闲超过 `quick.idle_ttl_hours`（默认 12h）就被 kill 并标 `hibernated_at`；发消息时自动续接 | [quick/service.py:1143](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/quick/service.py)、`quick/store.py:21` | ✅ |
-| **节流（雏形）** | 占用提示 `OCCUPATION_HINT_COOLDOWN_MS = 10 min`，每 10 分钟最多一次；投递积压 15 分钟后只记一次 `deliver-stall` | [turn_reducer.py:43](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/project/turn_reducer.py)、deliverer.py:37 | ⚠️ 节流规则散落在各处，没有统一的 outbox |
+| **休眠（Quick）** | QuickSession 的 PTY 空闲超过 `quick.idle_ttl_hours`（默认 12h）就被 kill 并标 `hibernated_at`；发消息时自动续接 | [quick/service.py:1143](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/quick/service.py)、`quick/store.py:21` | ✅ |
+| **节流（雏形）** | 占用提示 `OCCUPATION_HINT_COOLDOWN_MS = 10 min`，每 10 分钟最多一次；投递积压 15 分钟后只记一次 `deliver-stall` | [turn_reducer.py:43](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/project/turn_reducer.py)、deliverer.py:37 | ⚠️ 节流规则散落在各处，没有统一的 outbox |
 
 **一句话评价：** Dudu 的**消息面**（Inbox 和 Memory）比原文要求的更细，有四态投递、代次 epoch 和超前提交防护。**运行面**（PM 何时结束进程、何时被唤醒）只在 worker 层（Swarm、Quick）做到了，还没推广到 PM。
 
@@ -100,16 +102,16 @@ editLink: false
 
 ### 3.1 长驻 PTY 导致上下文膨胀
 
-- **现状。** 废除 200k 轮换以后，PM 是「固定席位加原生压缩」：`COMPACT_TOKENS = 200000`，Claude 空闲到 `150_000` 时预压缩（[launch.py:29–31](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/manager/launch.py)）。席位进程一直活着，现场证据中会话已经运行超过一天、仍是同一代次（`evidence/pm-rotation-monitor-exit`（轮转监控证据））。
+- **现状。** 废除 200k 轮换以后，PM 是「固定席位加原生压缩」：`COMPACT_TOKENS = 200000`，Claude 空闲到 `150_000` 时预压缩（[launch.py:29–31](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/manager/launch.py)）。席位进程一直活着，现场证据中会话已经运行超过一天、仍是同一代次（`evidence/pm-rotation-monitor-exit`（轮转监控证据））。
 - **根因。** 压缩回收的是**工作集**，不是**运行态**。进程不退，每次唤醒都带着「上一次压缩摘要加之后所有轮次」。上下文增长取决于墙钟时间，与要处理的事件数无关。原文模型里，每次 run 的输入是「必载 memory 加触发事件」（新 session），或「续接的 session」，而且有界。另外 Agy 不支持配置压缩阈值和 PreCompact（见轮换与压缩调研），对 Agy PM 来说更没有上界。
-- **差距。** PM 缺少「空闲后结束进程、事件到达再续接」的路径。席位只在轮转时换进程，见 [seat.py](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/manager/seat.py) 模块说明：它在固定终端里一个接一个托管 PM 会话。
+- **差距。** PM 缺少「空闲后结束进程、事件到达再续接」的路径。席位只在轮转时换进程，见 [seat.py](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/manager/seat.py) 模块说明：它在固定终端里一个接一个托管 PM 会话。
 
 ### 3.2 PM 子树里的服务 PTY 卡住轮转
 
 - **证据链。**
-  1. 退休循环（[rotation.py:544–595](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/project/rotation.py)）的条件是 `busy = not verified or not idle or (not force and background_work(...))`，非 force 时要**连续两次空闲（`quiet >= 2`）**才能停掉旧 PM。
-  2. `procs.background_work`（[procs.py:277](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/procs.py)）把以下进程都算作「后台工作」：Claude 子树里所有 `shell-snapshots/snapshot-` 的 Bash shell，以及 agy、codex、pi 直接起的、不在同一进程组的子命令（只排除 MCP、LSP、watchdog 这类 sidecar 和 `pm.py wait`）。它**分不清「会结束的工作」和「永远不会结束的服务」**。
-  3. 退休等待上限是 `RETIRE_WAIT = MAX_AGE = 3600` 秒（[seat.py:80](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/manager/seat.py)、`rotation_marker.py:6`）。
+  1. 退休循环（[rotation.py:544–595](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/project/rotation.py)）的条件是 `busy = not verified or not idle or (not force and background_work(...))`，非 force 时要**连续两次空闲（`quiet >= 2`）**才能停掉旧 PM。
+  2. `procs.background_work`（[procs.py:277](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/procs.py)）把以下进程都算作「后台工作」：Claude 子树里所有 `shell-snapshots/snapshot-` 的 Bash shell，以及 agy、codex、pi 直接起的、不在同一进程组的子命令（只排除 MCP、LSP、watchdog 这类 sidecar 和 `pm.py wait`）。它**分不清「会结束的工作」和「永远不会结束的服务」**。
+  3. 退休等待上限是 `RETIRE_WAIT = MAX_AGE = 3600` 秒（[seat.py:80](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/manager/seat.py)、`rotation_marker.py:6`）。
   4. 现场：旧 PM（agy，席位启动早于 #592 合入）下面有 **3 个后台 HTTP 服务**，修复「没有强制终止这些服务」，「普通轮转仍需看到后台工作结束」（`evidence/pm-rotation-monitor-exit`（轮转监控证据））。那两次快速取消的直接原因是 monitor 收到 SIGHUP，已由 `b7d4e4f` 修复。但只要服务还挂在 PM 子树里，非 force 轮转**最终会以 `end-session deadline expired` 失败**。
 - **根因。** PM 进程**同时承担了「对话大脑」和「进程宿主」两个角色**。原文的「大脑与手分离」在这里没有落地。#592 之后，新的 PM 回合不能再自己起后台任务（`deny_pm_selfwork("background")`），但旧席位、非钩子引擎和规则覆盖不到的命令仍会留下子进程，而退休逻辑只能被动地等它们结束。
 
@@ -126,14 +128,14 @@ editLink: false
 
 ### 3.4 缺少 24h 搁置讨论轻提醒和防刷屏节流
 
-- 讨论会话设计稿（[repo-discussion-sessions.md](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/repo-discussion-sessions.md) §4）里有 `last_active_at`、按最后活动计算的自动归档（D3 建议 7 天），以及「到期检查在所属机执行并持锁复核」。但**没有执行这类检查的调度器**，也**没有提醒的投递通道和节流规则**。
+- 讨论会话设计稿（[repo-discussion-sessions.md](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/repo-discussion-sessions.md) §4）里有 `last_active_at`、按最后活动计算的自动归档（D3 建议 7 天），以及「到期检查在所属机执行并持锁复核」。但**没有执行这类检查的调度器**，也**没有提醒的投递通道和节流规则**。
 - 24h 搁置提醒的设计（项目对话中 #625/#626 的设计稿 D3/M4：「PM 主对话搁置 ≥24h 合并提醒卡」）还留着两个产品问题：**每个项目每天最多提醒 1 次**，以及**「别再提醒」的粒度**。
 - 现有节流只有两个硬编码冷却：占用提示 10 分钟，投递积压 15 分钟。没有统一的去重键、合并窗口、每日上限和静默时段。
 - **根因：** 缺 Timers 和 Outbox 两个原语。如果拿 PM 模型来定时巡检，既要一个活进程，每次还要付上下文的钱，这正是原文反对的做法。
 
 ### 3.5 人工审批时活终端干等
 
-- **现状。** Deliverer 把 `trust / update / hook_review / mcp / permission / quota / auth` 类对话框识别为**阻塞性对话框**（[deliverer.py:40](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/events/deliverer.py) `_BLOCKING_DIALOG_KINDS`），此时不投递、不打字。worker 停在原生权限对话框上，PTY 和进程一直占着。PM 用问题卡问用户时，PM 自己能结束回合，但被问的 worker 仍活着在等。
+- **现状。** Deliverer 把 `trust / update / hook_review / mcp / permission / quota / auth` 类对话框识别为**阻塞性对话框**（[deliverer.py:40](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/events/deliverer.py) `_BLOCKING_DIALOG_KINDS`），此时不投递、不打字。worker 停在原生权限对话框上，PTY 和进程一直占着。PM 用问题卡问用户时，PM 自己能结束回合，但被问的 worker 仍活着在等。
 - **根因。** 没有「延迟工具调用」：审批请求还不是一个**落盘的对象**，进程状态就是唯一真相。原文的做法是 hook 把调用延后，run 结束，session 停在调用中途落盘，答复作为 inbox 事件回来续接。等待期间不花 token、不占进程。
 
 ### 3.6 根因汇总
@@ -265,7 +267,7 @@ sequenceDiagram
 
 ### 5.5 P4：PM 休眠与冷唤醒（运行态改造）
 
-**目标形态：** 席位终端（地址、`hc parent` 树、Herdr 中的位置）**保留**；席位里的 Agent 进程在空闲后**退出**；事件到达时由席位**原生 resume**。这与[废除轮换、改用压缩](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/research/rotation-vs-compaction.md)的结论不冲突。那份调研反对的是「为回收工作集而杀进程并换新会话」，本方案是「空闲时停进程、**续接同一个会话**」，会话的连续性不变。
+**目标形态：** 席位终端（地址、`hc parent` 树、Herdr 中的位置）**保留**；席位里的 Agent 进程在空闲后**退出**；事件到达时由席位**原生 resume**。这与[废除轮换、改用压缩](./rotation-vs-compaction)的结论不冲突。那份调研反对的是「为回收工作集而杀进程并换新会话」，本方案是「空闲时停进程、**续接同一个会话**」，会话的连续性不变。
 
 **状态机：** 照搬 Swarm 成员生命周期，PM 专用。
 
@@ -286,7 +288,7 @@ stateDiagram-v2
 
 | 项 | 内容 |
 | --- | --- |
-| 最小 MVP | 只支持 Claude 席位（`launch_command` 目前只允许 Claude resume，见 [service.py:279](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/mods/pm-dash/skill/scripts/pmlib/manager/service.py)）；按项目 opt-in；`idle_ttl` 默认 **55 分钟**（理由见下方第 1 条风险）；Herdr 和 dudu-app 显示「PM 休眠中 · 来消息自动唤醒」。 |
+| 最小 MVP | 只支持 Claude 席位（`launch_command` 目前只允许 Claude resume，见 [service.py:279](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/mods/pm-dash/skill/scripts/pmlib/manager/service.py)）；按项目 opt-in；`idle_ttl` 默认 **55 分钟**（理由见下方第 1 条风险）；Herdr 和 dudu-app 显示「PM 休眠中 · 来消息自动唤醒」。 |
 | 复用 | `swarm/lifecycle.py`（`stop`、`reconcile`、`can_cold_wake`、`enqueue` 中的 wake 去重）、`swarm/handoff.py:save_checkpoint`、`quick/service.py` 的回收逻辑、`seat.py` 的启动校验（`SEAT_START_WAIT`）、`Operations` |
 | 风险 1：缓存冷启动成本 | prompt cache 的 TTL 是 1 小时，超过以后 resume 需要重新付全量上下文的输入费。建议把休眠和 Claude 的空闲预压缩（`idleCompaction`，约 55 分钟）**放在同一时机**：先压缩、再停进程，resume 时载入的是压缩后的约 15k 摘要，冷启动成本有上限。 |
 | 风险 2：首响延迟 | 编排设计 Q1 的目标是 3 秒内给回执、P95 < 10 秒。冷启动加 resume 可能超过 10 秒。`queue.accept` 的回执可以立刻给，但 PM 的第一句回复会变慢，需要实测。用户正在看项目页时，可以由客户端发 `keep_warm` 心跳暂缓休眠。 |

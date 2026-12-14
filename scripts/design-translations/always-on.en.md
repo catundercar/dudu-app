@@ -1,9 +1,11 @@
-<!-- source: c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9 -->
+<!-- source: da2808e7450efe3d7f5b7161c942333e76f7686f -->
 # Always-on PM: a study of Anthropic's "Building always-on agents" and how the dudu PM should evolve
 
 | No. | Date | Author | Change | Version |
 | --- | --- | --- | --- | --- |
 | 1 | 2026-12-05 | TBD | First draft: breakdown of the article, source comparison, root-cause mapping and a phased blueprint, for product and engineering review | 1.0 |
+
+> **Status: Implemented.** This note was written on 2026-12-05 as read-only research. P0–P4 in section 5 all shipped in early December 2026: hosting long-running services, timers, the outbox and the 24h stale reminder, deferred approvals, and the orchestrator sleeping when idle and waking on events. Differences from this note: sleeping is on by default for every project; when P0 finds a long-running service it states why it refuses instead of showing a question card; the UI does not yet show that the orchestrator is asleep.
 
 [TOC]
 

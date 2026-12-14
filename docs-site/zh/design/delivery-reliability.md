@@ -6,11 +6,11 @@ editLink: false
 # 从根上解决协调者「卡住干活」与消息/状态失步：架构设计方案
 
 ::: info 设计文档
-这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/c2fddaa7a2da70bcc8b0b577a9096a66e105b5a9/docs/design/pm-turn-and-delivery-reliability.md)。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
+这是 dudu 仓库里的设计文档，原文在 [GitHub](https://github.com/catundercar/dudu/blob/1fe75dd4e58029ef2260d6d28915d7bac42e117e/docs/design/pm-turn-and-delivery-reliability.md)。当前状态：**已实现，部分结构后被下一篇取代**。它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。文中的「PM」就是协调者。
 :::
 
 > **背景**：在实际使用中（尤其是跨机器远程查看项目，例如从 `UTC+8` 笔记本连接 `UTC-5` 工作站，或使用 `agy`、`pi`、Codex、Claude Code 等不同编码 Agent 担任项目协调者时），用户反复遇到项目对话底部长期停在 `• • •`（正在干活）不消失、发出的消息出现双气泡、漏回显、或弹出红字 `Delivered to the PM terminal, but it never showed up in the conversation`，以及后台残留进程阻塞事件投递等问题。撰写于 2026 年 11 月。
-> **状态：已实现（Implemented）。** 本文从第一性原理出发剖析 Harness 层、多 Agent 轮次适配、跨机器时间/因果协议与前端状态机，给出单一事实源设计与落地方案。文中“协调者（Coordinator / Manager）”在代码标识符、文件路径与 CLI 子命令中对应 `pm`。
+> **状态：已实现（2026-11-23）。** 其中待发队列、v1 轮次结构和 90/300 秒卡住判定，后来被 [`pm-stuck-root-fix.md`](./stuck-root-fix) 的 v2 轮次归约器和消息邮箱取代。 本文从第一性原理出发剖析 Harness 层、多 Agent 轮次适配、跨机器时间/因果协议与前端状态机，给出单一事实源设计与落地方案。文中“协调者（Coordinator / Manager）”在代码标识符、文件路径与 CLI 子命令中对应 `pm`。
 
 ---
 
