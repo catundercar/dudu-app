@@ -76,6 +76,7 @@ const IMAGE_MAX_DIMENSION_PX = 2560;
 export const MAX_ATTACHMENT_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const ATTACHMENT_UPLOAD_TIMEOUT_MS = 60_000;
 export const DEFAULT_GATEWAY_GET_TIMEOUT_MS = 15_000;
+export const TOKEN_QUERY_TIMEOUT_MS = 60_000;
 
 // In-memory storage fallback for Node 26 experimental localStorage, SSR, or restricted WebViews
 const memoryStorage = new Map<string, string>();
@@ -1510,7 +1511,12 @@ export async function remoteTokenQuery(
   const path = qs ? `/api/v1/tokens?${qs}` : '/api/v1/tokens';
 
   try {
-    return unpackTokenResponse(await gatewayFetchJson(path, { method: 'GET' }));
+    return unpackTokenResponse(
+      await gatewayFetchJson(path, {
+        method: 'GET',
+        timeoutMs: TOKEN_QUERY_TIMEOUT_MS,
+      }),
+    );
   } catch (err) {
     if (err instanceof GatewayHttpError && err.status === 404) {
       const cliArgs = [

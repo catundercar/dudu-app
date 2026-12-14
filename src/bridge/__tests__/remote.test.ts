@@ -1659,9 +1659,10 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
     }
   });
 
-  it('applies DEFAULT_GATEWAY_GET_TIMEOUT_MS to refresh GET requests on native Tauri and browser fetch transports', async () => {
+  it('applies DEFAULT_GATEWAY_GET_TIMEOUT_MS to regular refresh GETs and TOKEN_QUERY_TIMEOUT_MS to /api/v1/tokens (including force=true)', async () => {
     const {
       DEFAULT_GATEWAY_GET_TIMEOUT_MS,
+      TOKEN_QUERY_TIMEOUT_MS,
       remoteAppBootstrap,
       remotePmState,
       remoteHcTerminals,
@@ -1670,7 +1671,7 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
       remotePmTokens,
     } = await import('../remote');
 
-    // 1. Native Tauri transport receives DEFAULT_GATEWAY_GET_TIMEOUT_MS for all refresh GETs
+    // 1. Native Tauri transport receives 15s for regular refresh GETs and 60s for /api/v1/tokens
     const nativeCalls: Array<{ url: string; method: string; timeoutMs: number | null }> = [];
     const win = window as unknown as Record<string, unknown>;
     const prevInternals = win.__TAURI_INTERNALS__;
@@ -1717,6 +1718,7 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
         remotePmSetupStatus(),
         remotePmRemoteStates(),
         remotePmTokens(null, false),
+        remotePmTokens(null, true),
       ]);
 
       const pairCall = nativeCalls.find((c) => c.url.endsWith('/api/v1/pair'));
@@ -1728,11 +1730,16 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
         '/api/v1/hc/terminals?all=false',
         '/api/v1/setup/status',
         '/api/v1/remote-states',
-        '/api/v1/tokens',
       ]) {
         const call = nativeCalls.find((c) => c.url.endsWith(suffix));
         expect(call, `expected native GET ${suffix}`).toBeDefined();
         expect(call?.timeoutMs).toBe(DEFAULT_GATEWAY_GET_TIMEOUT_MS);
+      }
+
+      for (const tokenSuffix of ['/api/v1/tokens', '/api/v1/tokens?force=true']) {
+        const call = nativeCalls.find((c) => c.url.endsWith(tokenSuffix));
+        expect(call, `expected native GET ${tokenSuffix}`).toBeDefined();
+        expect(call?.timeoutMs).toBe(TOKEN_QUERY_TIMEOUT_MS);
       }
     } finally {
       if (prevInternals === undefined) {
@@ -1742,7 +1749,7 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
       }
     }
 
-    // 2. Browser fetch transport attaches an AbortSignal that aborts a stalled GET after DEFAULT_GATEWAY_GET_TIMEOUT_MS
+    // 2. Browser fetch transport aborts regular GET at 15s, while tokens?force=true survives past 15s and aborts at 60s
     vi.useFakeTimers();
     try {
       const fetchMock = vi.fn(
@@ -1758,16 +1765,30 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
       );
       vi.stubGlobal('fetch', fetchMock);
 
-      const pending = remotePmRemoteStates();
-      const settled = pending.then(
-        () => 'resolved',
-        (err: unknown) =>
-          err && typeof err === 'object' && 'name' in err
-            ? String((err as { name?: unknown }).name)
-            : String(err),
-      );
+      const getOutcome = (p: Promise<unknown>) =>
+        p.then(
+          () => 'resolved',
+          (err: unknown) =>
+            err && typeof err === 'object' && 'name' in err
+              ? String((err as { name?: unknown }).name)
+              : String(err),
+        );
+
+      let regularSettled: string | null = null;
+      let forcedTokensSettled: string | null = null;
+      void getOutcome(remotePmRemoteStates()).then((r) => {
+        regularSettled = r;
+      });
+      void getOutcome(remotePmTokens(null, true)).then((r) => {
+        forcedTokensSettled = r;
+      });
+
       await vi.advanceTimersByTimeAsync(DEFAULT_GATEWAY_GET_TIMEOUT_MS + 10);
-      expect(await settled).toBe('AbortError');
+      expect(regularSettled).toBe('AbortError');
+      expect(forcedTokensSettled).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(TOKEN_QUERY_TIMEOUT_MS - DEFAULT_GATEWAY_GET_TIMEOUT_MS);
+      expect(forcedTokensSettled).toBe('AbortError');
     } finally {
       vi.useRealTimers();
     }
