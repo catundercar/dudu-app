@@ -1315,6 +1315,41 @@ describe('conversation timeline, pending reconciliation & question bell', () => 
     expect(openEnded?.options).toEqual([]);
     expect(openEnded?.text).toBe('Please reply with the target region:');
 
+    // Must also stop at the newest blocked event within the SAME blocked window when it
+    // carries neither options nor a `status=blocked` prefix (never falling back to older options)
+    const sameBlockedWindowEvents: LedgerEvent[] = [
+      {
+        type: 'thread',
+        at: '2026-12-12 23:01:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'status=blocked; Choose A or B?',
+        options: ['Stale Option A', 'Stale Option B'],
+        option_notes: ['Old note A', 'Old note B'],
+        recommended: true,
+      },
+      {
+        type: 'thread',
+        at: '2026-12-12 23:05:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'Follow-up note: requirements changed, please reply directly with the target endpoint.',
+      },
+    ];
+    const followUpTask: TaskRecord = {
+      ...taskWithoutOptions,
+      latest: 'Follow-up note: requirements changed, please reply directly with the target endpoint.',
+    };
+    const sameWindowResult = threadQuestion(followUpTask, [], sameBlockedWindowEvents);
+    expect(sameWindowResult).toBeTruthy();
+    expect(sameWindowResult?.options).toEqual([]);
+    expect(sameWindowResult?.optionNotes).toEqual([]);
+    expect(sameWindowResult?.recommended).toBe(false);
+    expect(sameWindowResult?.recommendedIndex).toBe(-1);
+    expect(sameWindowResult?.text).toBe(
+      'Follow-up note: requirements changed, please reply directly with the target endpoint.',
+    );
+
     // Direct `type: "question"` events also preserve non-zero `recommended_index`
     const qBlocks = timeline(
       [

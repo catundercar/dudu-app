@@ -3540,6 +3540,9 @@ export function threadQuestion(
             recommendedIndex: recIdx,
           };
         }
+        // Stop at the newest blocked event even when it carries neither options nor
+        // `status=blocked` text, so stale options from an earlier blocked event never leak.
+        break;
       }
     }
   }
