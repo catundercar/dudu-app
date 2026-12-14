@@ -26,6 +26,7 @@ import {
   pmSendAck,
   type PendingMessage,
   reconcilePendingSends,
+  resolvedTasksFromBlocks,
   SEND_CONFIRM_IDLE_MS,
   sameMessage,
   snapshotLegacyEchoes,
@@ -1243,5 +1244,241 @@ describe('conversation timeline, pending reconciliation & question bell', () => 
     expect(trailingTurns).toHaveLength(1);
     expect(trailingTurns[0].reply?.folded).toBe(false);
     expect(newestReply(trailingReloadBlocks)).toBe(trailingTurns[0].reply?.key);
+  });
+
+  it('clears bell count and stops immediately when a blocked task transitions to paused in conversation events before pmState catches up, ignoring stale counts and 24h reminders', () => {
+    const pm: PmRecord = {
+      name: 'pm-orbit',
+      slug: 'orbit',
+      project: 'orbit',
+      repo: '/workspace/orbit',
+      pane: 'hc:t1',
+      status: 'done',
+      counts: { working: 1, waiting: 2, review: 3, proposed: 0, merged_today: 0 },
+    };
+
+    const staleTasks: TaskRecord[] = [
+      {
+        id: 't-keep-blocked',
+        number: 101,
+        pm: 'pm-orbit',
+        title: 'Choose branch strategy',
+        status: 'blocked',
+        updated: '2026-12-12 10:00',
+        asked_at: '2026-12-12 10:00',
+        latest: 'status=blocked; Which branch should we target?',
+      },
+      {
+        id: 't-paused-now',
+        number: 102,
+        pm: 'pm-orbit',
+        title: 'Build signing package',
+        status: 'blocked',
+        updated: '2026-12-14 11:38',
+        asked_at: '2026-12-14 11:38',
+        latest: 'status=blocked; Signing profile expired',
+      },
+      {
+        id: 't-cleanup-only',
+        number: 103,
+        pm: 'pm-orbit',
+        title: 'Cleanup worktree',
+        status: 'blocked',
+        cleanup: true,
+        updated: '2026-12-14 10:00',
+      },
+      {
+        id: 't-in-review',
+        number: 104,
+        pm: 'pm-orbit',
+        title: 'Audit theme tokens',
+        status: 'review',
+        updated: '2026-12-14 11:00',
+      },
+    ];
+
+    const events: LedgerEvent[] = [
+      {
+        type: 'thread',
+        at: '2026-12-12 10:00:10',
+        by: 'hc:t1',
+        task: 't-keep-blocked',
+        status: 'blocked',
+        title: 'Choose branch strategy',
+        text: 'status=blocked; Which branch should we target?',
+        options: ['Local branch', 'Feature branch'],
+      },
+      {
+        type: 'reminder',
+        source: 'outbox',
+        topic: 'stale',
+        card: 'oc-stale-001',
+        event_key: 'outbox:orbit:oc-stale-001',
+        at: '2026-12-14 09:00:00',
+        title: '2 items waiting on you for 24h+',
+        items: [
+          { item: 'task:t-keep-blocked', kind: 'pending_confirmation', title: 'Choose branch strategy', idle_h: 33 },
+        ],
+      },
+      {
+        type: 'thread',
+        at: '2026-12-14 11:38:12',
+        by: 'hc:t1',
+        task: 't-paused-now',
+        status: 'blocked',
+        title: 'Build signing package',
+        text: 'status=blocked; Signing profile expired',
+        options: ['Renew locally', 'Skip device build'],
+      },
+      {
+        type: 'thread',
+        at: '2026-12-14 11:55:22',
+        by: 'hc:t1',
+        task: 't-paused-now',
+        status: 'paused',
+        title: 'Build signing package',
+        text: 'status=paused; Paused until signing profile is renewed',
+      },
+    ];
+
+    const blocks = timeline(events, staleTasks, pm, { today: '2026-12-14', lang: 'en' });
+    const qCards = buildConversationTurns(blocks).flatMap((turn) =>
+      turn.activities.filter((a) => a.kind === 'question'),
+    );
+    const keepCard = qCards.find((q) => q.task === 't-keep-blocked');
+    const pausedCard = qCards.find((q) => q.task === 't-paused-now');
+    expect(keepCard?.open).toBe(true);
+    expect(pausedCard?.open).toBe(false);
+
+    const resolved = resolvedTasksFromBlocks(blocks);
+    expect(resolved.has('t-paused-now')).toBe(true);
+    expect(resolved.has('t-keep-blocked')).toBe(false);
+
+    // Even while `pm.counts.waiting` is stale (2) and `staleTasks` still lists `t-paused-now` as blocked,
+    // bell count and bell stops drop immediately to 1 (`t-keep-blocked`) and exclude reminders/cleanup/review.
+    expect(bellCount(pm, staleTasks, blocks)).toBe(1);
+    expect(bellCount(pm, staleTasks, events)).toBe(1);
+    expect(bellStops(blocks, staleTasks, pm).map((s) => s.task)).toEqual(['t-keep-blocked']);
+
+    // Once `tasks` refreshes `t-paused-now` to `paused`, stale `pm.counts.waiting = 2` still cannot inflate the bell.
+    const refreshedTasks: TaskRecord[] = staleTasks.map((tk) =>
+      tk.id === 't-paused-now' ? { ...tk, status: 'paused', updated: '2026-12-14 11:55' } : tk,
+    );
+    expect(bellCount(pm, refreshedTasks, blocks)).toBe(1);
+    expect(bellCount(pm, refreshedTasks, new Set())).toBe(1);
+
+    // Same-minute re-block not yet mirrored in `events` is NOT falsely cleared.
+    const sameMinReblocked: TaskRecord[] = staleTasks.map((tk) =>
+      tk.id === 't-paused-now'
+        ? {
+            ...tk,
+            status: 'blocked',
+            updated: '2026-12-14 11:55',
+            asked_at: '2026-12-14 11:55',
+            latest: 'status=blocked; New unseen follow-up question',
+          }
+        : tk,
+    );
+    const reblockedBlocks = timeline(events, sameMinReblocked, pm, { today: '2026-12-14', lang: 'en' });
+    expect(bellCount(pm, sameMinReblocked, reblockedBlocks)).toBe(2);
+  });
+
+  it('keeps answered question state intact when answeredTasks and bellCount receive pre-built TimelineBlock[] alongside non-empty pending messages', () => {
+    const pm: PmRecord = {
+      name: 'pm-orbit',
+      slug: 'orbit',
+      project: 'orbit',
+      repo: '/workspace/orbit',
+      pane: 'hc:t1',
+      status: 'idle',
+      counts: { working: 0, waiting: 2, review: 0, proposed: 0, merged_today: 0 },
+    };
+    const tasks: TaskRecord[] = [
+      {
+        id: 't-one',
+        number: 201,
+        pm: 'pm-orbit',
+        title: 'Pick storage format',
+        status: 'blocked',
+        updated: '2026-12-14 10:00',
+      },
+      {
+        id: 't-two',
+        number: 202,
+        pm: 'pm-orbit',
+        title: 'Pick retry policy',
+        status: 'blocked',
+        updated: '2026-12-14 10:05',
+      },
+    ];
+    const events: LedgerEvent[] = [
+      {
+        type: 'question',
+        at: '2026-12-14 09:50:00',
+        task: 't-one',
+        title: 'Pick storage format',
+        text: 'Old superseded question',
+        options: ['JSON', 'SQLite'],
+      },
+      {
+        type: 'thread',
+        at: '2026-12-14 10:00:00',
+        by: 'hc:t1',
+        task: 't-one',
+        status: 'blocked',
+        title: 'Pick storage format',
+        text: 'status=blocked; Choose storage format',
+        options: ['JSON', 'SQLite'],
+      },
+      {
+        type: 'thread',
+        at: '2026-12-14 10:05:00',
+        by: 'hc:t1',
+        task: 't-two',
+        status: 'blocked',
+        title: 'Pick retry policy',
+        text: 'status=blocked; Choose retry policy',
+        options: ['Exponential', 'Fixed'],
+      },
+    ];
+
+    const initialBlocks = timeline(events, tasks, pm, { today: '2026-12-14' });
+    const qOneCards = buildConversationTurns(initialBlocks)
+      .flatMap((turn) =>
+        turn.activities.filter((a) => a.kind === 'question' && a.task === 't-one'),
+      )
+      .filter((a) => a.kind === 'question');
+    // Older `type: 'question'` card must stay closed; only newest card per task is open.
+    expect(qOneCards).toHaveLength(2);
+    expect(qOneCards[0].open).toBe(false);
+    expect(qOneCards[1].open).toBe(true);
+
+    // User answered t-one via questionKey AND another unrelated message is currently pending.
+    const pending: PendingMessage[] = [
+      {
+        id: 'p-1',
+        clientMsgId: 'u-p-1',
+        text: 'Use SQLite',
+        questionKey: qOneCards[1].key,
+        status: 'received',
+        sentAt: Date.now() - 1000,
+      },
+      {
+        id: 'p-2',
+        clientMsgId: 'u-p-2',
+        text: 'Why is the bell showing a count?',
+        status: 'sending',
+        sentAt: Date.now(),
+      },
+    ];
+
+    const blocksWithPending = timeline(events, tasks, pm, { today: '2026-12-14', pending });
+    expect(answeredTasks(blocksWithPending, pending, tasks).has('t-one')).toBe(true);
+    expect(bellCount(pm, tasks, blocksWithPending, pending)).toBe(1);
+    expect(bellStops(blocksWithPending, tasks, pm, pending).map((s) => s.task)).toEqual(['t-two']);
+    // Also works when caller passes pre-built blocks (without pending) + pending separately
+    expect(answeredTasks(initialBlocks, pending, tasks).has('t-one')).toBe(true);
+    expect(bellCount(pm, tasks, initialBlocks, pending)).toBe(1);
+    expect(bellStops(initialBlocks, tasks, pm, pending).map((s) => s.task)).toEqual(['t-two']);
   });
 });
