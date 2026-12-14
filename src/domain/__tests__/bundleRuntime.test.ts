@@ -47,7 +47,7 @@ it('publishes a clean checkout from the pinned archive and retains its active ru
     const previous = active();
     const identityPath = path.join(previous, 'pmlib/build-identity.json');
     expect(JSON.parse(fs.readFileSync(identityPath, 'utf8'))).toMatchObject({
-      variant: 'standalone', source_sha: pin.source_sha, commit: pin.standalone.commit,
+      pmlib: pin.tag, source_sha: pin.source_sha, commit: pin.commit,
     });
     // DUDU_HC_BIN stages a developer hc build instead of downloading the pinned release.
     expect(fs.existsSync(path.join(previous, 'herdr-core/herdr-core'))).toBe(true);
