@@ -1067,10 +1067,26 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
 
       expect(container.textContent).toContain('手机配对与网关');
 
-      // Click "生成配对二维码" button
-      const buttons = Array.from(container.querySelectorAll('button'));
-      const genBtn = buttons.find((b) => b.textContent?.includes('生成配对二维码'));
+      // Default 127.0.0.1 bind without Public Origin disables pairing & shows warning
+      expect(container.querySelector('[data-testid="gateway-loopback-warning"]')).toBeTruthy();
+      const genBtn = container.querySelector<HTMLButtonElement>(
+        '[data-testid="gateway-generate-pair-code-btn"]',
+      );
       expect(genBtn).toBeTruthy();
+      expect(genBtn?.disabled).toBe(true);
+
+      // Select a reachable bind address (0.0.0.0) so pairing becomes enabled
+      const bindSelect = container.querySelector<HTMLSelectElement>('select');
+      expect(bindSelect).toBeTruthy();
+      await act(async () => {
+        if (bindSelect) {
+          bindSelect.value = '0.0.0.0';
+          bindSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+
+      expect(container.querySelector('[data-testid="gateway-loopback-warning"]')).toBeNull();
+      expect(genBtn?.disabled).toBe(false);
 
       await act(async () => {
         genBtn?.click();
@@ -1090,7 +1106,7 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
         pushTab?.click();
       });
 
-      expect(container.textContent).toContain('桌面失焦满');
+      expect(container.textContent).toContain('桌面失焦满 60 秒才推送');
 
       const testPushBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('发送测试推送'),

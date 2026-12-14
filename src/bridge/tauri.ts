@@ -65,11 +65,14 @@ import {
   remoteWorkbenchListSessions,
   remoteWorkbenchSaveAnnotationImage,
   removeRemoteHost,
+  revokeRemoteHostToken,
   setActiveHostId,
+  unpairAndRemoveRemoteHost,
   updateRemoteHost,
   validateAndNormalizeGatewayUrl,
   type GatewayUrlValidationErrorCode,
   type GatewayUrlValidationResult,
+  type RemoteHostRevokeResult,
   type UpdateRemoteHostPatch,
   type UploadBrowserFileOptions,
 } from './remote';
@@ -131,6 +134,7 @@ import type {
 export type {
   GatewayUrlValidationErrorCode,
   GatewayUrlValidationResult,
+  RemoteHostRevokeResult,
   UpdateRemoteHostPatch,
   UploadBrowserFileOptions,
 } from './remote';
@@ -155,7 +159,9 @@ export {
   pairWithGateway,
   parseDuduDeepLink,
   removeRemoteHost,
+  revokeRemoteHostToken,
   setActiveHostId,
+  unpairAndRemoveRemoteHost,
   updateRemoteHost,
   validateAndNormalizeGatewayUrl,
 };
@@ -1220,7 +1226,7 @@ let fallbackGatewayState: GatewayStatusPayload = {
   devices: [],
   pushConfig: {
     enabled: false,
-    quietWhenFocusedSecs: 30,
+    quietWhenFocusedSecs: 60,
     notifyBlocked: true,
     notifyPmDialog: true,
     notifyPmReply: false,
@@ -1973,6 +1979,8 @@ export const tauriBridge = {
   addOrUpdateRemoteHost,
   updateRemoteHost,
   removeRemoteHost,
+  revokeRemoteHostToken,
+  unpairAndRemoveRemoteHost,
   getConnectionStatus,
   onConnectionStatusChange,
 } as const;
