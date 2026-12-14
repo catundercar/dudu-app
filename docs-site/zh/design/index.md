@@ -6,7 +6,7 @@
 
 协调者在主对话里能直接做什么、什么要派给 worker，派出去以后怎么异步回报、暂停和恢复。
 
-## [派活时的模型选择与多模型组合](../../design/model-selection)（英文）
+## [派活时的模型选择与多模型组合](./model-selection)（译自英文）
 
 light / standard / hard / deep 四档配置，审查用另一个模型，返工时升档。
 

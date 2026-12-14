@@ -7,6 +7,11 @@ GitHub (or at the copied page when that note is copied too), drops the
 `[TOC]` marker (VitePress has its own outline), adds a note saying where the
 text comes from, and writes the pages plus an index for each language.
 
+Each note is published in both languages. The translation of a note lives in
+scripts/design-translations/<slug>.<lang>.md, written from the original at the
+commit named on its first line (`<!-- source: <sha> -->`). The script turns it
+into a page the same way, and warns when the original has changed since.
+
     python3 scripts/sync-design-docs.py            # use the pinned commit
     python3 scripts/sync-design-docs.py --ref main # move to the latest main
 
@@ -110,11 +115,13 @@ def resolve_sha(ref: str) -> str:
     return out.stdout.strip()
 
 
+TRANSLATIONS = Path(__file__).resolve().parent / "design-translations"
+SOURCE_LINE = re.compile(r"^<!-- source: ([0-9a-f]{40}) -->\n")
+
+
 def page_link(note: dict, from_lang: str) -> str:
-    """Site link to a copied note, relative to a page in `from_lang`'s design folder."""
-    if note["lang"] == from_lang:
-        return f"./{note['slug']}"
-    return f"../../design/{note['slug']}" if from_lang == "zh" else f"../zh/design/{note['slug']}"
+    """Site link to a note, from a page in the same language's design folder."""
+    return f"./{note['slug']}"
 
 
 def rewrite_links(text: str, sha: str, lang: str) -> str:
@@ -139,9 +146,24 @@ def rewrite_links(text: str, sha: str, lang: str) -> str:
     return LINK.sub(sub, text)
 
 
-def banner(note: dict, sha: str) -> str:
+def banner(note: dict, sha: str, lang: str) -> str:
     src = f"https://github.com/{REPO}/blob/{sha}/docs/design/{note['src']}"
-    if note["lang"] == "zh":
+    if lang != note["lang"]:
+        if lang == "zh":
+            return (
+                "::: info 设计文档（译文）\n"
+                f"这是 dudu 仓库里一篇设计文档的中文译文，英文原文在 [GitHub]({src})。"
+                "它记录的是写作时的方案和取舍，部分内容可能和当前实现不同，使用方法以其他文档为准。"
+                "文中的「PM」就是协调者。\n:::\n"
+            )
+        return (
+            "::: info Design note (translation)\n"
+            f"This is an English translation of a design note from the dudu repository; the Chinese "
+            f"original is on [GitHub]({src}). It records the plan and trade-offs at the time it was "
+            "written, so parts may differ from how dudu works today. For how to use dudu, follow the "
+            "other pages. \"PM\" in the text means the orchestrator.\n:::\n"
+        )
+    if lang == "zh":
         return (
             "::: info 设计文档\n"
             f"这是 dudu 仓库里的设计文档，原文在 [GitHub]({src})。"
@@ -157,14 +179,14 @@ def banner(note: dict, sha: str) -> str:
     )
 
 
-def convert(note: dict, text: str, sha: str) -> str:
+def convert(note: dict, text: str, sha: str, lang: str) -> str:
     text = text.replace("\r\n", "\n")
     text = re.sub(r"^\[TOC\]\s*\n", "", text, flags=re.M)
-    text = rewrite_links(text, sha, note["lang"])
+    text = rewrite_links(text, sha, lang)
     lines = text.split("\n")
     h1 = next(i for i, line in enumerate(lines) if line.startswith("# "))
-    body = "\n".join(lines[: h1 + 1]) + "\n\n" + banner(note, sha) + "\n".join(lines[h1 + 1:])
-    front = "---\n" + f"title: {json.dumps(note['title_' + note['lang']], ensure_ascii=False)}\n" + "editLink: false\n---\n\n"
+    body = "\n".join(lines[: h1 + 1]) + "\n\n" + banner(note, sha, lang) + "\n".join(lines[h1 + 1:])
+    front = "---\n" + f"title: {json.dumps(note['title_' + lang], ensure_ascii=False)}\n" + "editLink: false\n---\n\n"
     return front + body.rstrip() + "\n"
 
 
@@ -175,7 +197,7 @@ def index(lang: str) -> str:
                "设计文档写的是当时的方案、取舍和验收标准，适合想了解 dudu 为什么这样做、或想参与开发的人。"
                "部分内容可能和当前实现不同，使用方法以其他文档为准。", ""]
         for n in NOTES:
-            tag = "" if n["lang"] == "zh" else "（英文）"
+            tag = "" if n["lang"] == "zh" else "（译自英文）"
             out += [f"## [{n['title_zh']}]({page_link(n, 'zh')}){tag}", "", n["about_zh"], ""]
     else:
         out = ["# Design notes", "",
@@ -184,9 +206,9 @@ def index(lang: str) -> str:
                "A design note records the plan, the trade-offs and the acceptance checks at the time it was written, "
                "for anyone who wants to know why dudu works the way it does or wants to contribute. "
                "Parts may differ from how dudu works today; for how to use dudu, follow the other pages.", "",
-               "Most notes are written in Chinese.", ""]
+               "Most notes were written in Chinese; the pages marked as translations are English translations.", ""]
         for n in NOTES:
-            tag = "" if n["lang"] == "en" else " (Chinese)"
+            tag = "" if n["lang"] == "en" else " (translation)"
             out += [f"## [{n['title_en']}]({page_link(n, 'en')}){tag}", "", n["about_en"], ""]
     return "\n".join(out).rstrip() + "\n"
 
@@ -203,11 +225,30 @@ def main() -> int:
         for old in folder.glob("*.md"):
             old.unlink()
         (folder / "index.md").write_text(index(lang), encoding="utf-8")
+    folders = {"en": ROOT / "design", "zh": ROOT / "zh" / "design"}
+    stale = False
     for n in NOTES:
-        folder = ROOT / "design" if n["lang"] == "en" else ROOT / "zh" / "design"
-        (folder / f"{n['slug']}.md").write_text(convert(n, fetch(sha, f"docs/design/{n['src']}"), sha), encoding="utf-8")
-        print(f"wrote {folder.relative_to(ROOT)}/{n['slug']}.md")
-    return 0
+        original = fetch(sha, f"docs/design/{n['src']}")
+        out = folders[n["lang"]] / f"{n['slug']}.md"
+        out.write_text(convert(n, original, sha, n["lang"]), encoding="utf-8")
+        print(f"wrote {out.relative_to(ROOT)}")
+        other = "en" if n["lang"] == "zh" else "zh"
+        tr = TRANSLATIONS / f"{n['slug']}.{other}.md"
+        if not tr.exists():
+            print(f"missing translation {tr.name}", file=sys.stderr)
+            stale = True
+            continue
+        text = tr.read_text(encoding="utf-8")
+        m = SOURCE_LINE.match(text)
+        if not m:
+            sys.exit(f"{tr.name}: first line must be <!-- source: <sha> -->")
+        if m.group(1) != sha and fetch(m.group(1), f"docs/design/{n['src']}") != original:
+            print(f"{tr.name} was translated from {m.group(1)[:7]}; the original has changed since", file=sys.stderr)
+            stale = True
+        out = folders[other] / f"{n['slug']}.md"
+        out.write_text(convert(n, text[m.end():], sha, other), encoding="utf-8")
+        print(f"wrote {out.relative_to(ROOT)}")
+    return 1 if stale else 0
 
 
 if __name__ == "__main__":
