@@ -138,6 +138,7 @@ function boundsEqual(a: WorkbenchBoundsRect | null, b: WorkbenchBoundsRect | nul
 export function BrowserTabView({ tab, panelVisible = true }: BrowserTabViewProps) {
   const {
     lang,
+    appZoom,
     activePm,
     activeWorkbenchScope,
     terminals,
@@ -408,11 +409,14 @@ export function BrowserTabView({ tab, panelVisible = true }: BrowserTabViewProps
       const node = viewportRef.current;
       if (!node) return;
       const r = node.getBoundingClientRect();
+      // Native child WKWebView bounds are in unzoomed window logical points, while
+      // getBoundingClientRect() returns CSS pixels scaled by main WebView pageZoom.
+      const scale = Number.isFinite(appZoom) && appZoom > 0 ? appZoom : 1;
       const next: WorkbenchBoundsRect = {
-        x: Math.round(r.left),
-        y: Math.round(r.top),
-        width: Math.round(r.width),
-        height: Math.round(r.height),
+        x: Math.round(r.left * scale),
+        y: Math.round(r.top * scale),
+        width: Math.round(r.width * scale),
+        height: Math.round(r.height * scale),
       };
       setViewportRect((prev) => (boundsEqual(prev, next) ? prev : next));
     };
@@ -443,7 +447,7 @@ export function BrowserTabView({ tab, panelVisible = true }: BrowserTabViewProps
       window.removeEventListener('resize', schedule);
       window.removeEventListener('scroll', schedule, true);
     };
-  }, [nativePlaceholderMounted, useNativeViewport, panelVisible, viewportPreset, viewportLayout.frameWidthPx]);
+  }, [nativePlaceholderMounted, useNativeViewport, panelVisible, viewportPreset, viewportLayout.frameWidthPx, appZoom]);
 
   const latestSessionIdRef = useRef<string | undefined>(sessionId);
   latestSessionIdRef.current = sessionId;

@@ -8,6 +8,7 @@ import {
   Globe,
   Laptop,
   Loader2,
+  Minus,
   Pencil,
   Plus,
   QrCode,
@@ -40,7 +41,16 @@ import type {
   RemoteConnectionStatus,
   RemoteHostProfile,
 } from '../../bridge/types';
-import { formatWorkbenchShortcut, t } from '../../domain';
+import {
+  APP_ZOOM_DEFAULT,
+  APP_ZOOM_MAX,
+  APP_ZOOM_MIN,
+  formatAppZoomPercent,
+  formatAppZoomShortcuts,
+  formatWorkbenchShortcut,
+  isMacDesktopPlatform,
+  t,
+} from '../../domain';
 import { ot } from '../../domain/onboarding';
 import { useApp } from '../../state/AppContext';
 import { buildQrSvgPath, encodeQrMatrix } from './qrCodeSvg';
@@ -266,9 +276,18 @@ export function GatewaySettingsModal({
   const zh = (appCtx?.lang ?? 'zh') === 'zh';
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const isMobileRuntime = tauriBridge.isIosOrMobilePlatform();
+  const canControlAppZoom = appCtx
+    ? appCtx.appZoomSupported
+    : tauriBridge.isDesktopAppZoomSupported();
+  const currentAppZoom = appCtx?.appZoom ?? APP_ZOOM_DEFAULT;
+  const appZoomPercentLabel = formatAppZoomPercent(currentAppZoom);
+  const canZoomOut = currentAppZoom > APP_ZOOM_MIN + 0.005;
+  const canZoomIn = currentAppZoom < APP_ZOOM_MAX - 0.005;
+  const isDefaultZoom = Math.abs(currentAppZoom - APP_ZOOM_DEFAULT) < 0.005;
   // Quick setup drives this machine's agents and gateway: desktop host only.
   const canOpenQuickSetup =
-    tauriBridge.isTauri() && !tauriBridge.isIosOrMobilePlatform() && !tauriBridge.isRemoteModeActive();
+    tauriBridge.isTauri() && !isMobileRuntime && !tauriBridge.isRemoteModeActive();
   const [status, setStatus] = useState<GatewayStatusPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -2095,6 +2114,136 @@ export function GatewaySettingsModal({
                   </button>
                 </div>
               ) : null}
+              {!isMobileRuntime ? (
+                <div
+                  data-testid="settings-app-zoom-row"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 16,
+                    paddingBottom: 12,
+                    borderBottom: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--foreground)' }}>
+                      {t(appCtx?.lang ?? 'zh', 'appZoomTitle')}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--dim)', marginTop: 3, lineHeight: 1.45 }}>
+                      {canControlAppZoom
+                        ? t(appCtx?.lang ?? 'zh', 'appZoomDesc')
+                        : t(appCtx?.lang ?? 'zh', 'appZoomBrowserFallback')}
+                    </div>
+                  </div>
+                  {canControlAppZoom && appCtx ? (
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          borderRadius: 'var(--radius-md)',
+                          backgroundColor: 'var(--surface)',
+                          border: '1px solid var(--border)',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          data-testid="settings-zoom-out"
+                          aria-label={t(appCtx.lang, 'appZoomOut')}
+                          title={t(appCtx.lang, 'appZoomOut')}
+                          disabled={!canZoomOut}
+                          onClick={() => appCtx.zoomAppOut()}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: 'transparent',
+                            border: 'none',
+                            color: canZoomOut ? 'var(--foreground)' : 'var(--dim)',
+                            cursor: canZoomOut ? 'pointer' : 'not-allowed',
+                            opacity: canZoomOut ? 1 : 0.45,
+                          }}
+                        >
+                          <Minus size={13} />
+                        </button>
+                        <span
+                          data-testid="settings-zoom-value"
+                          className="font-mono"
+                          style={{
+                            minWidth: 48,
+                            textAlign: 'center',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            fontVariantNumeric: 'tabular-nums',
+                            color: 'var(--foreground)',
+                            padding: '0 4px',
+                            borderLeft: '1px solid var(--border-subtle)',
+                            borderRight: '1px solid var(--border-subtle)',
+                            lineHeight: '28px',
+                          }}
+                        >
+                          {appZoomPercentLabel}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid="settings-zoom-in"
+                          aria-label={t(appCtx.lang, 'appZoomIn')}
+                          title={t(appCtx.lang, 'appZoomIn')}
+                          disabled={!canZoomIn}
+                          onClick={() => appCtx.zoomAppIn()}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: 'transparent',
+                            border: 'none',
+                            color: canZoomIn ? 'var(--foreground)' : 'var(--dim)',
+                            cursor: canZoomIn ? 'pointer' : 'not-allowed',
+                            opacity: canZoomIn ? 1 : 0.45,
+                          }}
+                        >
+                          <Plus size={13} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="settings-zoom-reset"
+                        disabled={isDefaultZoom}
+                        onClick={() => appCtx.resetAppZoom()}
+                        className="transition-craft"
+                        style={{
+                          height: 28,
+                          padding: '0 10px',
+                          borderRadius: 'var(--radius-md)',
+                          backgroundColor: 'var(--raised)',
+                          border: '1px solid var(--border)',
+                          color: isDefaultZoom ? 'var(--dim)' : 'var(--foreground)',
+                          fontSize: 12,
+                          fontWeight: 500,
+                          cursor: isDefaultZoom ? 'not-allowed' : 'pointer',
+                          opacity: isDefaultZoom ? 0.55 : 1,
+                        }}
+                      >
+                        {t(appCtx.lang, 'appZoomReset')}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
               <div
                 style={{
                   display: 'flex',
@@ -2119,6 +2268,53 @@ export function GatewaySettingsModal({
                   />
                 </div>
               </div>
+
+              {!isMobileRuntime ? (() => {
+                const zoomKeys = formatAppZoomShortcuts(isMacDesktopPlatform());
+                return (
+                  <div
+                    data-testid="settings-app-zoom-shortcuts"
+                    style={{
+                      borderTop: '1px solid var(--border-subtle)',
+                      paddingTop: 12,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)' }}>
+                      {t(appCtx?.lang ?? 'zh', 'appZoomShortcutsTitle')}
+                    </div>
+                    {(
+                      [
+                        { id: 'in', label: t(appCtx?.lang ?? 'zh', 'appZoomIn'), shortcut: zoomKeys.zoomIn },
+                        { id: 'out', label: t(appCtx?.lang ?? 'zh', 'appZoomOut'), shortcut: zoomKeys.zoomOut },
+                        { id: 'reset', label: t(appCtx?.lang ?? 'zh', 'appZoomResetActual'), shortcut: zoomKeys.zoomReset },
+                      ] as const
+                    ).map((item) => (
+                      <div
+                        key={item.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: 12.5,
+                          color: 'var(--foreground)',
+                          padding: '3px 2px',
+                        }}
+                      >
+                        <span>{item.label}</span>
+                        <span
+                          className="font-mono"
+                          style={{ fontSize: 11.5, color: 'var(--dim)' }}
+                        >
+                          {item.shortcut}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })() : null}
 
               <div
                 style={{

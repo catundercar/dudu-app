@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { clampAppZoom, type AppZoomAction } from '../domain/appZoom';
 import { normalizeGatewayStatusPayload } from './gatewayStatus';
 import {
   addOrUpdateRemoteHost,
@@ -226,6 +227,41 @@ export function isTauri(): boolean {
   }
   const win = window as unknown as Record<string, unknown>;
   return Boolean(win.__TAURI_INTERNALS__ || win.__TAURI__);
+}
+
+/**
+ * Returns true when native desktop webview zoom is supported (Tauri desktop only;
+ * mobile WebViews and standalone browsers degrade safely to platform/browser zoom).
+ */
+export function isDesktopAppZoomSupported(): boolean {
+  return tauriBridge.isTauri() && !tauriBridge.isIosOrMobilePlatform();
+}
+
+/**
+ * Sets the native desktop main WebView zoom factor via Tauri `WebviewWindow::set_zoom`.
+ * Applies to the local desktop window regardless of local vs remote host mode.
+ * Safely degrades to a no-op on mobile and standalone browsers.
+ */
+export async function appSetZoom(zoom: number): Promise<number> {
+  const clamped = clampAppZoom(zoom);
+  if (!tauriBridge.isDesktopAppZoomSupported()) {
+    return clamped;
+  }
+  return invoke<number>('app_set_zoom', { zoom: clamped });
+}
+
+export async function onAppZoomAction(
+  handler: (action: AppZoomAction) => void,
+): Promise<UnlistenFn> {
+  if (!tauriBridge.isDesktopAppZoomSupported()) {
+    return NOOP_UNLISTEN;
+  }
+  return listen<string>('app://zoom-action', (event) => {
+    const action = event.payload;
+    if (action === 'in' || action === 'out' || action === 'reset') {
+      handler(action);
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1830,6 +1866,9 @@ export async function onWorkbenchEvent(
 
 export const tauriBridge = {
   isTauri,
+  isDesktopAppZoomSupported,
+  appSetZoom,
+  onAppZoomAction,
   isAndroidPlatform,
   isIosOrMobilePlatform,
   defaultDeviceName,

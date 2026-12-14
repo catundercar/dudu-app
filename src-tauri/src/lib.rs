@@ -699,6 +699,85 @@ mod desktop_app {
         }
     }
 
+    pub const APP_ZOOM_MIN: f64 = 0.5;
+    pub const APP_ZOOM_MAX: f64 = 2.0;
+    pub const APP_ZOOM_DEFAULT: f64 = 1.0;
+    pub const MENU_ID_VIEW_ZOOM_IN: &str = "view-zoom-in";
+    pub const MENU_ID_VIEW_ZOOM_OUT: &str = "view-zoom-out";
+    pub const MENU_ID_VIEW_ZOOM_RESET: &str = "view-zoom-reset";
+
+    pub fn clamp_app_zoom(zoom: f64) -> f64 {
+        if !zoom.is_finite() || zoom <= 0.0 {
+            return APP_ZOOM_DEFAULT;
+        }
+        let clamped = zoom.clamp(APP_ZOOM_MIN, APP_ZOOM_MAX);
+        (clamped * 100.0).round() / 100.0
+    }
+
+    pub fn menu_id_to_zoom_action(id: &str) -> Option<&'static str> {
+        match id {
+            MENU_ID_VIEW_ZOOM_IN => Some("in"),
+            MENU_ID_VIEW_ZOOM_OUT => Some("out"),
+            MENU_ID_VIEW_ZOOM_RESET => Some("reset"),
+            _ => None,
+        }
+    }
+
+    #[tauri::command]
+    pub fn app_set_zoom(webview: tauri::Webview, zoom: f64) -> Result<f64, String> {
+        let clamped = clamp_app_zoom(zoom);
+        webview
+            .set_zoom(clamped)
+            .map_err(|e| format!("failed setting app zoom: {e}"))?;
+        Ok(clamped)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn build_macos_app_menu<R: tauri::Runtime>(
+        handle: &tauri::AppHandle<R>,
+    ) -> tauri::Result<tauri::menu::Menu<R>> {
+        use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
+
+        let menu = Menu::default(handle)?;
+        // Attach clickable Zoom items to the View menu without native key equivalents:
+        // main WKWebView handles Cmd+=/Cmd+-/Cmd+0 in JS (respecting Lightbox/Terminal/IME),
+        // and native child WKWebViews (embedded Browser tab) return NO from performKeyEquivalent:,
+        // so binding native accelerators here would hijack embedded browser zoom shortcuts.
+        if let Ok(items) = menu.items() {
+            for item in items {
+                if let MenuItemKind::Submenu(sub) = item {
+                    if sub.text().ok().as_deref() == Some("View") {
+                        let zoom_reset = MenuItem::with_id(
+                            handle,
+                            MENU_ID_VIEW_ZOOM_RESET,
+                            "Actual Size",
+                            true,
+                            None::<&str>,
+                        )?;
+                        let zoom_in = MenuItem::with_id(
+                            handle,
+                            MENU_ID_VIEW_ZOOM_IN,
+                            "Zoom In",
+                            true,
+                            None::<&str>,
+                        )?;
+                        let zoom_out = MenuItem::with_id(
+                            handle,
+                            MENU_ID_VIEW_ZOOM_OUT,
+                            "Zoom Out",
+                            true,
+                            None::<&str>,
+                        )?;
+                        let sep = PredefinedMenuItem::separator(handle)?;
+                        sub.prepend_items(&[&zoom_reset, &zoom_in, &zoom_out, &sep])?;
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(menu)
+    }
+
     // AppKit can deliver Exit directly. Its final notification must return
     // even if an IPC worker or a child process has stopped responding.
     fn wait_for_exit_cleanup(
@@ -742,7 +821,13 @@ mod desktop_app {
             },
         );
         #[cfg(target_os = "macos")]
-        let builder = builder.enable_macos_default_menu(false);
+        let builder = builder
+            .enable_macos_default_menu(false)
+            .on_menu_event(|app_handle, event| {
+                if let Some(action) = menu_id_to_zoom_action(event.id().as_ref()) {
+                    let _ = app_handle.emit("app://zoom-action", action);
+                }
+            });
         let app = builder.manage(app_state)
             .on_page_load(|window, payload| {
                 let event_name = match payload.event() {
@@ -851,7 +936,7 @@ mod desktop_app {
                 // Install the application menu after window/tray setup. Its predefined Edit
                 // actions route to the key window's native responder (including WKWebView).
                 #[cfg(target_os = "macos")]
-                app.set_menu(tauri::menu::Menu::default(&handle)?)?;
+                app.set_menu(build_macos_app_menu(&handle)?)?;
 
                 // Warm up environment discovery, ledger watcher, workbench control socket,
                 // and optional Remote Gateway auto-start
@@ -995,6 +1080,7 @@ mod desktop_app {
                 crate::net_client::gateway_http_request,
                 crate::net_client::gateway_discover_lan,
                 crate::windows_recovery::client_startup_log,
+                app_set_zoom,
             ])
             .build(tauri::generate_context!())
             .expect("error while building dudu Tauri application");
@@ -1038,6 +1124,42 @@ mod desktop_app {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn app_set_zoom_accepts_webview_not_webview_window() {
+            // Must take `tauri::Webview` rather than `tauri::WebviewWindow`: once the
+            // embedded workbench browser attaches a child webview via `add_child`,
+            // `window.is_webview_window()` becomes false and `WebviewWindow` command
+            // extraction fails with "current webview is not a WebviewWindow".
+            let _cmd: fn(tauri::Webview, f64) -> Result<f64, String> = app_set_zoom;
+            assert_eq!(clamp_app_zoom(1.2), 1.2);
+        }
+
+        #[test]
+        fn app_zoom_clamping_bounds_and_rounds_safely() {
+            assert_eq!(clamp_app_zoom(1.0), 1.0);
+            assert_eq!(clamp_app_zoom(0.5), 0.5);
+            assert_eq!(clamp_app_zoom(2.0), 2.0);
+            assert_eq!(clamp_app_zoom(0.1), 0.5);
+            assert_eq!(clamp_app_zoom(5.0), 2.0);
+            assert_eq!(clamp_app_zoom(1.234), 1.23);
+            assert_eq!(clamp_app_zoom(0.0), 1.0);
+            assert_eq!(clamp_app_zoom(-1.0), 1.0);
+            assert_eq!(clamp_app_zoom(f64::NAN), 1.0);
+            assert_eq!(clamp_app_zoom(f64::INFINITY), 1.0);
+        }
+
+        #[test]
+        fn view_menu_zoom_ids_map_to_expected_actions() {
+            assert_eq!(menu_id_to_zoom_action(MENU_ID_VIEW_ZOOM_IN), Some("in"));
+            assert_eq!(menu_id_to_zoom_action(MENU_ID_VIEW_ZOOM_OUT), Some("out"));
+            assert_eq!(
+                menu_id_to_zoom_action(MENU_ID_VIEW_ZOOM_RESET),
+                Some("reset")
+            );
+            assert_eq!(menu_id_to_zoom_action("tray-open"), None);
+            assert_eq!(menu_id_to_zoom_action("unknown"), None);
+        }
 
         #[test]
         fn final_exit_returns_even_when_cleanup_needs_the_event_loop() {

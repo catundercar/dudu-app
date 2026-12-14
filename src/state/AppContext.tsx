@@ -31,11 +31,13 @@ import type {
 import {
   type AdaptiveLayoutState,
   type AdaptiveSidebarCoordinationState,
+  APP_ZOOM_DEFAULT,
   activateSideTab,
   applyWorkbenchEventToSidePanel,
   backToIndex,
   BOARD_VIEW_MODE_STORAGE_KEY,
   type BoardViewMode,
+  clampAppZoom,
   closeSidePanel,
   createSidePanelState,
   deriveWorkbenchTabTitle,
@@ -52,6 +54,7 @@ import {
   makePmUnreadScopeKey,
   makeSidePanelStorageKey,
   makeWorkbenchScopeKey,
+  matchAppZoomShortcut,
   matchWorkbenchShortcut,
   type MergedPmState,
   mergeMachineStates,
@@ -72,6 +75,7 @@ import {
   readQuickOpenTabs,
   readShowLibraryMemoryTabs,
   readSidePanelTabs,
+  readStoredAppZoom,
   readStoredPmReplyCursors,
   readStoredSidebarWidth,
   reconcileAdaptiveSidebar,
@@ -85,10 +89,12 @@ import {
   saveQuickOpenTabs,
   saveShowLibraryMemoryTabs,
   saveSidePanelTabs,
+  saveStoredAppZoom,
   saveStoredSidebarWidth,
   setIndexTab,
   type SidePanelState,
   type SideTab,
+  stepAppZoom,
   type StoredPmReplyCursor,
   type ThemeName,
   THEME_NAMES,
@@ -164,6 +170,12 @@ export interface AppContextValue {
   setLang: (lang: Lang) => void;
   theme: ThemeName;
   setTheme: (theme: ThemeName) => void;
+  appZoom: number;
+  appZoomSupported: boolean;
+  setAppZoom: (zoom: number) => void;
+  zoomAppIn: () => void;
+  zoomAppOut: () => void;
+  resetAppZoom: () => void;
 
   adaptiveLayout: AdaptiveLayoutState;
   sidebarCollapsed: boolean;
@@ -669,6 +681,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [showLibraryMemoryTabs, setShowLibraryMemoryTabsState] = useState<boolean>(() =>
     readShowLibraryMemoryTabs(),
   );
+  const appZoomSupported = tauriBridge.isDesktopAppZoomSupported();
+  const initialAppZoom = appZoomSupported ? readStoredAppZoom() : APP_ZOOM_DEFAULT;
+  const [appZoom, setAppZoomState] = useState<number>(initialAppZoom);
+  const appZoomRef = useRef<number>(initialAppZoom);
+  const appliedAppZoomRef = useRef<number>(APP_ZOOM_DEFAULT);
+  const appZoomReqIdRef = useRef<number>(0);
+  const lastConfirmedZoomReqIdRef = useRef<number>(0);
+  const appZoomMountedRef = useRef<boolean>(true);
   const [machinesModalOpen, setMachinesModalOpen] = useState<boolean>(false);
   const [envSetupModalOpen, setEnvSetupModalOpen] = useState<boolean>(false);
   const [tokenUsageOpen, setTokenUsageOpen] = useState<boolean>(false);
@@ -1436,6 +1456,108 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       trackedByScopeRef.current.set(scopeKey, nextTabs);
     }
   }, [sidePanelsByProject, sidePanelScopeKey, sidePanel, currentProjectSlug, lang]);
+
+  const applyAppZoom = useCallback(
+    (nextZoom: number) => {
+      if (!appZoomSupported) return;
+      const clamped = clampAppZoom(nextZoom);
+      const reqId = ++appZoomReqIdRef.current;
+      appZoomRef.current = clamped;
+      setAppZoomState(clamped);
+
+      let pending: Promise<number>;
+      try {
+        pending = Promise.resolve(tauriBridge.appSetZoom(clamped));
+      } catch (err) {
+        pending = Promise.reject(err);
+      }
+
+      void pending
+        .then((applied) => {
+          const resolved = clampAppZoom(typeof applied === 'number' ? applied : clamped);
+          if (reqId > lastConfirmedZoomReqIdRef.current) {
+            lastConfirmedZoomReqIdRef.current = reqId;
+            appliedAppZoomRef.current = resolved;
+            saveStoredAppZoom(resolved);
+          }
+          if (appZoomMountedRef.current && reqId === appZoomReqIdRef.current) {
+            appZoomRef.current = resolved;
+            setAppZoomState(resolved);
+          }
+        })
+        .catch((err) => {
+          console.warn('[dudu] Failed to apply native desktop zoom:', err);
+          if (appZoomMountedRef.current && reqId === appZoomReqIdRef.current) {
+            const rollback = appliedAppZoomRef.current;
+            appZoomRef.current = rollback;
+            setAppZoomState(rollback);
+          }
+        });
+    },
+    [appZoomSupported],
+  );
+
+  const setAppZoom = useCallback(
+    (nextZoom: number) => {
+      applyAppZoom(nextZoom);
+    },
+    [applyAppZoom],
+  );
+
+  const zoomAppIn = useCallback(() => {
+    if (!appZoomSupported) return;
+    applyAppZoom(stepAppZoom(appZoomRef.current, 'in'));
+  }, [appZoomSupported, applyAppZoom]);
+
+  const zoomAppOut = useCallback(() => {
+    if (!appZoomSupported) return;
+    applyAppZoom(stepAppZoom(appZoomRef.current, 'out'));
+  }, [appZoomSupported, applyAppZoom]);
+
+  const resetAppZoom = useCallback(() => {
+    applyAppZoom(APP_ZOOM_DEFAULT);
+  }, [applyAppZoom]);
+
+  // Apply persisted zoom level to the native desktop WebView on launch
+  useEffect(() => {
+    appZoomMountedRef.current = true;
+    if (appZoomSupported) {
+      applyAppZoom(appZoomRef.current);
+    }
+    return () => {
+      appZoomMountedRef.current = false;
+    };
+  }, [appZoomSupported, applyAppZoom]);
+
+  // Listen for macOS View menu zoom clicks
+  useEffect(() => {
+    if (!appZoomSupported || typeof tauriBridge.onAppZoomAction !== 'function') return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void tauriBridge
+      .onAppZoomAction((action) => {
+        if (!active) return;
+        if (action === 'in') {
+          zoomAppIn();
+        } else if (action === 'out') {
+          zoomAppOut();
+        } else if (action === 'reset') {
+          resetAppZoom();
+        }
+      })
+      .then((fn) => {
+        if (!active) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [appZoomSupported, zoomAppIn, zoomAppOut, resetAppZoom]);
 
   const openSettingsModal = useCallback((tab: 'pairing' | 'push' | 'preferences' = 'pairing') => {
     setSettingsInitialTab(tab);
@@ -2845,9 +2967,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifiedBlockedIds.current = currentIds;
   }, [mergedState.pms, mergedState.tasks, lang]);
 
-  // Global keyboard shortcuts (Cmd+B sidebar, Cmd+K search, Cmd+\ right panel, Cmd+Shift+[ / ] tabs, Cmd+Shift+N quick agent)
+  // Global keyboard shortcuts (Cmd+=/+/-/0 app zoom, Cmd+B sidebar, Cmd+K search, Cmd+\ right panel, Cmd+Shift+[ / ] tabs, Cmd+Shift+N quick agent)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (appZoomSupported) {
+        const zoomAction = matchAppZoomShortcut(e);
+        if (zoomAction) {
+          e.preventDefault();
+          if (zoomAction === 'in') {
+            zoomAppIn();
+          } else if (zoomAction === 'out') {
+            zoomAppOut();
+          } else {
+            resetAppZoom();
+          }
+          return;
+        }
+      }
       const meta = e.metaKey || e.ctrlKey;
       if (meta && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
@@ -2903,6 +3039,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    appZoomSupported,
+    zoomAppIn,
+    zoomAppOut,
+    resetAppZoom,
     toggleSidebar,
     openQuickWorkspace,
     openWorkbenchTool,
@@ -2939,6 +3079,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLang,
       theme,
       setTheme,
+      appZoom,
+      appZoomSupported,
+      setAppZoom,
+      zoomAppIn,
+      zoomAppOut,
+      resetAppZoom,
       adaptiveLayout,
       sidebarCollapsed,
       setSidebarCollapsed,
@@ -3056,6 +3202,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLang,
       theme,
       setTheme,
+      appZoom,
+      appZoomSupported,
+      setAppZoom,
+      zoomAppIn,
+      zoomAppOut,
+      resetAppZoom,
       adaptiveLayout,
       sidebarCollapsed,
       setSidebarCollapsed,
