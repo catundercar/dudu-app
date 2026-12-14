@@ -22,12 +22,14 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+# Build and deploy are separate jobs, as in GitHub's own Pages template.
+# deploy-pages looks the artifact up once, right away, and does not retry: in a
+# single job that lookup ran half a second after the upload and sometimes found
+# nothing yet ("No artifacts named github-pages"). The deploy job starts after
+# the build job has finished, by which time the artifact is listed.
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -55,6 +57,13 @@ jobs:
         with:
           path: site
 
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
