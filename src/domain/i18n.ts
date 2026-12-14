@@ -508,6 +508,10 @@ export const STRINGS: Record<Lang, Record<string, StringEntry>> = {
     handledByPm: 'Handled by PM',
     openThread: 'Open this thread',
     ownAnswer: 'Answer in your own words…',
+    questionChooseOption: 'Choose an option',
+    questionChooseMultiple: 'Select one or more',
+    questionReplyHint: 'Your reply',
+    questionReplyAction: 'Reply',
     answeringTo: (title: string) => `Answering ${title}`,
     stopAnswering: 'Stop answering this question (Esc)',
 
@@ -1150,6 +1154,10 @@ export const STRINGS: Record<Lang, Record<string, StringEntry>> = {
     handledByPm: 'PM 已处理',
     openThread: '打开这个线程',
     ownAnswer: '用自己的话回答…',
+    questionChooseOption: '请选择一项',
+    questionChooseMultiple: '可多选，选好后提交',
+    questionReplyHint: '需要你的回复',
+    questionReplyAction: '去回复',
     answeringTo: (title: string) => `回答 ${title}`,
     stopAnswering: '不回答这个问题了（Esc）',
 

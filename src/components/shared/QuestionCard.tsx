@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronRight, MessageSquarePlus, Sparkles } from 'lucide-react';
+import { Check, ChevronRight, CornerDownLeft, MessageSquarePlus, Sparkles } from 'lucide-react';
 import type { PmRecord, TaskRecord } from '../../bridge/types';
 import {
   clock,
@@ -9,6 +9,7 @@ import {
   type QuestionSubItem,
   type QuestionSubmissionItem,
   resolveQuestionStepIndex,
+  splitQuestionPrompt,
   t,
   todayDateString,
 } from '../../domain';
@@ -46,6 +47,8 @@ interface SubDraft {
   customMode: boolean;
   customText: string;
 }
+
+const NON_PROSE_PREFIX_RE = /^\s*(?:[-*+]|\d+[.)]|#{1,6}\s|>|\||```|~~~)/;
 
 function emptyDraft(): SubDraft {
   return { selectedIndices: [], customMode: false, customText: '' };
@@ -232,6 +235,156 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   );
 
   const isMobile = variant === 'mobile';
+  const hasBodyText = Boolean(q.text && q.text.trim());
+
+  const renderMarkdown = (markdown: string) => (
+    <MarkdownContent
+      markdown={markdown}
+      pm={pm}
+      tasks={tasks}
+      lang={lang}
+      onJumpToEvent={onJumpToEvent}
+      highlightTerms={highlightTerms}
+      activeHighlight={activeHighlight}
+    />
+  );
+
+  const renderQuestionBody = (
+    rawText: string,
+    opts: {
+      eventKey?: string;
+      includeQuoteAttrs?: boolean;
+      testIdPrefix?: string;
+    } = {},
+  ) => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return null;
+    const { context, prompt } = splitQuestionPrompt(trimmed);
+    const isShortDirectPrompt =
+      !context &&
+      !trimmed.includes('\n') &&
+      trimmed.length <= 220 &&
+      !NON_PROSE_PREFIX_RE.test(trimmed);
+
+    const quoteAttrs = opts.includeQuoteAttrs
+      ? {
+          'data-quote-author': q.title || 'Question',
+          'data-quote-time': clock(q.atMs ?? q.at, today),
+        }
+      : {};
+
+    const bodyClass = isMobile ? `${styles.mobileBodyGroup} selectable-text` : styles.desktopBodyGroup;
+
+    if (context && prompt) {
+      return (
+        <div
+          className={bodyClass}
+          data-event-key={opts.eventKey}
+          {...quoteAttrs}
+        >
+          <div
+            data-testid={opts.testIdPrefix ? `${opts.testIdPrefix}-context` : undefined}
+            className={
+              isMobile
+                ? `${styles.mobileContext} mobile-markdown-prose`
+                : styles.desktopContext
+            }
+          >
+            {renderMarkdown(context)}
+          </div>
+          <div
+            data-testid={opts.testIdPrefix ? `${opts.testIdPrefix}-prompt` : undefined}
+            className={
+              isMobile
+                ? `${styles.mobilePrompt} mobile-markdown-prose`
+                : styles.desktopPrompt
+            }
+          >
+            {renderMarkdown(prompt)}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className={[
+          isShortDirectPrompt
+            ? isMobile
+              ? `${styles.mobilePrompt} mobile-markdown-prose selectable-text`
+              : styles.desktopPrompt
+            : isMobile
+              ? `${styles.mobileBody} mobile-markdown-prose selectable-text`
+              : styles.desktopBody,
+        ].join(' ')}
+        data-event-key={opts.eventKey}
+        data-testid={
+          opts.testIdPrefix
+            ? isShortDirectPrompt
+              ? `${opts.testIdPrefix}-prompt`
+              : `${opts.testIdPrefix}-body`
+            : undefined
+        }
+        {...quoteAttrs}
+      >
+        {renderMarkdown(trimmed)}
+      </div>
+    );
+  };
+
+  const renderActionCue = (hasOptions: boolean, isMulti: boolean = false) => {
+    if (!isWaitingForUser) return null;
+    const label = hasOptions
+      ? t(lang, isMulti ? 'questionChooseMultiple' : 'questionChooseOption')
+      : t(lang, 'questionReplyHint');
+    return (
+      <div
+        data-testid={isMobile ? 'mobile-question-action-cue' : 'question-action-cue'}
+        className={isMobile ? styles.mobileActionCue : styles.desktopActionCue}
+      >
+        {label}
+      </div>
+    );
+  };
+
+  const renderFreeformComposerTrigger = () => {
+    if (!onStartCustomAnswer) return null;
+    const hasOptions = q.options.length > 0;
+    if (!hasOptions) {
+      return (
+        <button
+          type="button"
+          data-testid={isMobile ? 'mobile-question-freeform-trigger' : 'question-freeform-trigger'}
+          disabled={submitting}
+          onClick={() => onStartCustomAnswer(q)}
+          className={isMobile ? styles.mobileFreeformTrigger : styles.desktopFreeformTrigger}
+        >
+          <span className={styles.freeformTriggerLeft}>
+            <MessageSquarePlus size={isMobile ? 15 : 14} className={styles.freeformTriggerIcon} />
+            <span className={styles.freeformTriggerPlaceholder}>{t(lang, 'ownAnswer')}</span>
+          </span>
+          <span className={isMobile ? styles.mobileReplyPill : styles.desktopReplyPill}>
+            <CornerDownLeft size={11.5} />
+            <span>{t(lang, 'questionReplyAction')}</span>
+          </span>
+        </button>
+      );
+    }
+    return (
+      <button
+        type="button"
+        disabled={submitting}
+        onClick={() => onStartCustomAnswer(q)}
+        className={isMobile ? styles.mobileCustomBtn : styles.desktopCustomBtn}
+      >
+        <span className={styles.customBtnLeft}>
+          <MessageSquarePlus size={isMobile ? 13.5 : 13} className={styles.customBtnIcon} />
+          <span>{t(lang, 'ownAnswer')}</span>
+        </span>
+        <ChevronRight size={13} className={styles.customBtnChevron} />
+      </button>
+    );
+  };
 
   const renderBatchQuestions = () => (
     <div className={styles.subQuestionList}>
@@ -239,6 +392,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         const draft = drafts[qIdx] ?? emptyDraft();
         const isMulti = Boolean(sq.multiSelect);
         const showCustomInput = draft.customMode || sq.options.length === 0;
+        const hasSqOptions = sq.options.length > 0;
 
         return (
           <div
@@ -265,24 +419,15 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               </div>
             ) : null}
 
-            {sq.question ? (
-              <div
-                className={isMobile ? `${styles.mobileBody} mobile-markdown-prose selectable-text` : undefined}
-                data-event-key={qIdx === 0 ? q.key : undefined}
-              >
-                <MarkdownContent
-                  markdown={sq.question}
-                  pm={pm}
-                  tasks={tasks}
-                  lang={lang}
-                  onJumpToEvent={onJumpToEvent}
-                  highlightTerms={highlightTerms}
-                  activeHighlight={activeHighlight}
-                />
-              </div>
-            ) : null}
+            {sq.question
+              ? renderQuestionBody(sq.question, {
+                  eventKey: qIdx === 0 ? q.key : undefined,
+                })
+              : null}
 
-            {sq.options.length > 0 ? (
+            {renderActionCue(hasSqOptions, isMulti)}
+
+            {hasSqOptions ? (
               <div className={isMobile ? styles.mobileOptions : styles.desktopOptions}>
                 {sq.options.map((opt, idx) => {
                   const letter = String.fromCharCode(65 + idx);
@@ -301,32 +446,56 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                         onClick={() => canPick && toggleSubOption(qIdx, idx, isMulti)}
                         className={[
                           styles.mobileOptBtn,
-                          idx > 0 ? styles.mobileOptDivided : '',
+                          isPicked ? styles.mobileOptChosen : isRec && canPick ? styles.mobileOptRec : '',
                           isSettled && !isPicked ? styles.mobileOptDimmed : '',
                         ]
                           .filter(Boolean)
                           .join(' ')}
                       >
+                        <span
+                          className={[
+                            styles.mobileLetterBadge,
+                            'font-mono',
+                            isPicked
+                              ? styles.mobileLetterBadgeChosen
+                              : isRec && canPick
+                                ? styles.mobileLetterBadgeRec
+                                : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                        >
+                          {isPicked ? <Check size={12} /> : letter}
+                        </span>
                         <div className={styles.optContent}>
-                          <span
-                            className={[
-                              styles.mobileOptLabel,
-                              isPicked || isRec ? styles.mobileOptLabelActive : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' ')}
-                          >
-                            {opt}
-                          </span>
+                          <div className={styles.optHead}>
+                            <span
+                              className={[
+                                styles.mobileOptLabel,
+                                isPicked || isRec ? styles.mobileOptLabelActive : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' ')}
+                            >
+                              {opt}
+                            </span>
+                            {isRec ? (
+                              <>
+                                {' '}
+                                <span className={styles.mobileRecPill}>
+                                  <Sparkles size={10} />
+                                  <span>{t(lang, 'recommended')}</span>
+                                </span>
+                              </>
+                            ) : null}
+                          </div>
                           {whyNote ? <span className={styles.mobileOptWhy}>{whyNote}</span> : null}
                         </div>
                         {isPicked ? (
                           <Check size={15} className={styles.mobileCheckIcon} />
-                        ) : isRec ? (
-                          <span className={styles.mobileRecPill}>{t(lang, 'recommended')}</span>
-                        ) : (
+                        ) : canPick ? (
                           <ChevronRight size={14} className={styles.mobileChevron} />
-                        )}
+                        ) : null}
                       </button>
                     );
                   }
@@ -350,7 +519,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                         className={[
                           styles.letterBadge,
                           'font-mono',
-                          isPicked ? styles.letterBadgeChosen : isRec ? styles.letterBadgeRec : '',
+                          isPicked ? styles.letterBadgeChosen : isRec && canPick ? styles.letterBadgeRec : '',
                         ]
                           .filter(Boolean)
                           .join(' ')}
@@ -359,16 +528,31 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                       </span>
                       <div className={styles.optContent}>
                         <div className={styles.optHead}>
-                          <span className={styles.optLabel}>{opt}</span>
+                          <span
+                            className={[
+                              styles.optLabel,
+                              isPicked || isRec ? styles.optLabelStrong : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
+                          >
+                            {opt}
+                          </span>
                           {isRec ? (
-                            <span className={styles.recPill}>
-                              <Sparkles size={10} />
-                              <span>{t(lang, 'recommended')}</span>
-                            </span>
+                            <>
+                              {' '}
+                              <span className={styles.recPill}>
+                                <Sparkles size={10} />
+                                <span>{t(lang, 'recommended')}</span>
+                              </span>
+                            </>
                           ) : null}
                         </div>
                         {whyNote ? <span className={styles.optWhy}>{whyNote}</span> : null}
                       </div>
+                      {canPick && !isPicked ? (
+                        <ChevronRight size={14} className={styles.optChevron} />
+                      ) : null}
                     </button>
                   );
                 })}
@@ -415,8 +599,11 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                     }
                     className={isMobile ? styles.mobileCustomBtn : styles.desktopCustomBtn}
                   >
-                    <MessageSquarePlus size={12} />
-                    <span>{t(lang, 'ownAnswer')}</span>
+                    <span className={styles.customBtnLeft}>
+                      <MessageSquarePlus size={13} className={styles.customBtnIcon} />
+                      <span>{t(lang, 'ownAnswer')}</span>
+                    </span>
+                    <ChevronRight size={13} className={styles.customBtnChevron} />
                   </button>
                 </div>
               )
@@ -464,6 +651,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         data-question-task={q.task}
         className={[
           styles.mobileCard,
+          isWaitingForUser ? styles.mobileCardWaiting : '',
           highlighted ? styles.mobileCardHighlighted : '',
           className,
         ]
@@ -529,34 +717,32 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           ) : null}
         </div>
 
-        {/* Title */}
-        <div className={styles.mobileTitle}>{renderMaybeHighlighted(q.title)}</div>
+        {/* Title (secondary meta when body text exists; primary heading when title-only) */}
+        <div
+          className={
+            hasBodyText && !isBatchMode ? styles.mobileTitleMeta : styles.mobileTitle
+          }
+        >
+          {renderMaybeHighlighted(q.title)}
+        </div>
 
         {isBatchMode ? (
           renderBatchQuestions()
         ) : (
           <>
-            {/* Question Body */}
-            {q.text ? (
-              <div
-                className={`${styles.mobileBody} mobile-markdown-prose selectable-text`}
-                data-event-key={q.key}
-                data-quote-author={q.title || 'Question'}
-                data-quote-time={clock(q.atMs ?? q.at, today)}
-              >
-                <MarkdownContent
-                  markdown={q.text}
-                  pm={pm}
-                  tasks={tasks}
-                  lang={lang}
-                  onJumpToEvent={onJumpToEvent}
-                  highlightTerms={highlightTerms}
-                  activeHighlight={activeHighlight}
-                />
-              </div>
-            ) : null}
+            {/* Question Body (Context + Core Prompt hierarchy) */}
+            {q.text
+              ? renderQuestionBody(q.text, {
+                  eventKey: q.key,
+                  includeQuoteAttrs: true,
+                  testIdPrefix: 'mobile-question',
+                })
+              : null}
 
-            {/* Hairline-Divided Option Buttons */}
+            {/* Action Cue */}
+            {renderActionCue(q.options.length > 0)}
+
+            {/* Option Rows */}
             {q.options.length > 0 ? (
               <div className={styles.mobileOptions}>
                 {q.options.map((opt, idx) => {
@@ -575,33 +761,57 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                       onClick={() => canPick && onSelectOption(q, opt, idx)}
                       className={[
                         styles.mobileOptBtn,
-                        idx > 0 ? styles.mobileOptDivided : '',
+                        isChosen ? styles.mobileOptChosen : isRec && canPick ? styles.mobileOptRec : '',
                         isSettled && !isChosen ? styles.mobileOptDimmed : '',
                       ]
                         .filter(Boolean)
                         .join(' ')}
                     >
+                      <span
+                        className={[
+                          styles.mobileLetterBadge,
+                          'font-mono',
+                          isChosen
+                            ? styles.mobileLetterBadgeChosen
+                            : isRec && canPick
+                              ? styles.mobileLetterBadgeRec
+                              : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                      >
+                        {isChosen ? <Check size={12} /> : letter}
+                      </span>
                       <div className={styles.optContent}>
-                        <span
-                          className={[
-                            styles.mobileOptLabel,
-                            isChosen || isRec ? styles.mobileOptLabelActive : '',
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                        >
-                          {opt}
-                        </span>
+                        <div className={styles.optHead}>
+                          <span
+                            className={[
+                              styles.mobileOptLabel,
+                              isChosen || isRec ? styles.mobileOptLabelActive : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
+                          >
+                            {opt}
+                          </span>
+                          {isRec ? (
+                            <>
+                              {' '}
+                              <span className={styles.mobileRecPill}>
+                                <Sparkles size={10} />
+                                <span>{t(lang, 'recommended')}</span>
+                              </span>
+                            </>
+                          ) : null}
+                        </div>
                         {whyNote ? <span className={styles.mobileOptWhy}>{whyNote}</span> : null}
                       </div>
 
                       {isChosen ? (
                         <Check size={15} className={styles.mobileCheckIcon} />
-                      ) : isRec ? (
-                        <span className={styles.mobileRecPill}>{t(lang, 'recommended')}</span>
-                      ) : (
+                      ) : canPick ? (
                         <ChevronRight size={14} className={styles.mobileChevron} />
-                      )}
+                      ) : null}
                     </button>
                   );
                 })}
@@ -609,17 +819,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             ) : null}
 
             {isWaitingForUser && onStartCustomAnswer ? (
-              <div className={styles.customRow}>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => onStartCustomAnswer(q)}
-                  className={styles.mobileCustomBtn}
-                >
-                  <MessageSquarePlus size={12.5} />
-                  <span>{t(lang, 'ownAnswer')}</span>
-                </button>
-              </div>
+              <div className={styles.customRow}>{renderFreeformComposerTrigger()}</div>
             ) : isWaitingForUser && onSubmitAnswers ? (
               inlineCustomOpen || q.options.length === 0 ? (
                 <div className={styles.inlineCustomWrap}>
@@ -658,8 +858,11 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                     onClick={() => setInlineCustomOpen(true)}
                     className={styles.mobileCustomBtn}
                   >
-                    <MessageSquarePlus size={12.5} />
-                    <span>{t(lang, 'ownAnswer')}</span>
+                    <span className={styles.customBtnLeft}>
+                      <MessageSquarePlus size={13.5} className={styles.customBtnIcon} />
+                      <span>{t(lang, 'ownAnswer')}</span>
+                    </span>
+                    <ChevronRight size={13} className={styles.customBtnChevron} />
                   </button>
                 </div>
               )
@@ -684,6 +887,9 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   }
 
   // Desktop Variant
+  const desktopTitleClass =
+    hasBodyText && !isBatchMode ? styles.desktopTitleMeta : styles.desktopTitle;
+
   return (
     <div
       data-testid={testId}
@@ -701,7 +907,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         .filter(Boolean)
         .join(' ')}
     >
-      {/* Card Header: Thread Link + StatusPill */}
+      {/* Card Header: Thread Context + StatusPill */}
       <div className={styles.desktopHeader}>
         {onOpenThread ? (
           <button
@@ -713,14 +919,14 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             {q.numTag ? (
               <span className={`${styles.desktopNum} font-mono tabular-nums`}>{q.numTag}</span>
             ) : null}
-            <span className={styles.desktopTitle}>{q.title}</span>
+            <span className={desktopTitleClass}>{q.title}</span>
           </button>
         ) : (
           <div className={styles.desktopTitleStatic}>
             {q.numTag ? (
               <span className={`${styles.desktopNum} font-mono tabular-nums`}>{q.numTag}</span>
             ) : null}
-            <span className={styles.desktopTitle}>{q.title}</span>
+            <span className={desktopTitleClass}>{q.title}</span>
           </div>
         )}
 
@@ -738,25 +944,19 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         renderBatchQuestions()
       ) : (
         <>
-          {/* Question Markdown */}
-          {q.text ? (
-            <div
-              className={styles.desktopBody}
-              data-event-key={q.key}
-              data-quote-author={q.title || 'Question'}
-              data-quote-time={clock(q.atMs ?? q.at, today)}
-            >
-              <MarkdownContent
-                markdown={q.text}
-                pm={pm}
-                tasks={tasks}
-                lang={lang}
-                onJumpToEvent={onJumpToEvent}
-              />
-            </div>
-          ) : null}
+          {/* Question Body (Background Context vs Core Prompt) */}
+          {q.text
+            ? renderQuestionBody(q.text, {
+                eventKey: q.key,
+                includeQuoteAttrs: true,
+                testIdPrefix: 'question',
+              })
+            : null}
 
-          {/* Lettered Option Rows (`A`, `B`, `C`...) */}
+          {/* Action Cue */}
+          {renderActionCue(q.options.length > 0)}
+
+          {/* Lettered Option Cards (`A`, `B`, `C`...) */}
           {q.options.length > 0 ? (
             <div className={styles.desktopOptions}>
               {q.options.map((opt, idx) => {
@@ -785,7 +985,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                       className={[
                         styles.letterBadge,
                         'font-mono',
-                        isChosen ? styles.letterBadgeChosen : isRec ? styles.letterBadgeRec : '',
+                        isChosen ? styles.letterBadgeChosen : isRec && canPick ? styles.letterBadgeRec : '',
                       ]
                         .filter(Boolean)
                         .join(' ')}
@@ -795,35 +995,41 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
 
                     <div className={styles.optContent}>
                       <div className={styles.optHead}>
-                        <span className={styles.optLabel}>{opt}</span>
+                        <span
+                          className={[
+                            styles.optLabel,
+                            isChosen || isRec ? styles.optLabelStrong : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                        >
+                          {opt}
+                        </span>
                         {isRec ? (
-                          <span className={styles.recPill}>
-                            <Sparkles size={10} />
-                            <span>{t(lang, 'recommended')}</span>
-                          </span>
+                          <>
+                            {' '}
+                            <span className={styles.recPill}>
+                              <Sparkles size={10} />
+                              <span>{t(lang, 'recommended')}</span>
+                            </span>
+                          </>
                         ) : null}
                       </div>
                       {whyNote ? <span className={styles.optWhy}>{whyNote}</span> : null}
                     </div>
+
+                    {canPick && !isChosen ? (
+                      <ChevronRight size={14} className={styles.optChevron} />
+                    ) : null}
                   </button>
                 );
               })}
             </div>
           ) : null}
 
-          {/* Custom Freeform Answer Trigger */}
+          {/* Custom / Freeform Answer Trigger or Inline Input */}
           {isWaitingForUser && onStartCustomAnswer ? (
-            <div className={styles.customRow}>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => onStartCustomAnswer(q)}
-                className={styles.desktopCustomBtn}
-              >
-                <MessageSquarePlus size={12} />
-                <span>{t(lang, 'ownAnswer')}</span>
-              </button>
-            </div>
+            <div className={styles.customRow}>{renderFreeformComposerTrigger()}</div>
           ) : isWaitingForUser && onSubmitAnswers ? (
             inlineCustomOpen || q.options.length === 0 ? (
               <div className={styles.inlineCustomWrap}>
@@ -862,8 +1068,11 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   onClick={() => setInlineCustomOpen(true)}
                   className={styles.desktopCustomBtn}
                 >
-                  <MessageSquarePlus size={12} />
-                  <span>{t(lang, 'ownAnswer')}</span>
+                  <span className={styles.customBtnLeft}>
+                    <MessageSquarePlus size={13} className={styles.customBtnIcon} />
+                    <span>{t(lang, 'ownAnswer')}</span>
+                  </span>
+                  <ChevronRight size={13} className={styles.customBtnChevron} />
                 </button>
               </div>
             )

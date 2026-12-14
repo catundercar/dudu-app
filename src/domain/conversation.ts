@@ -48,6 +48,23 @@ export function answerText(title: string, option: string): string {
   return `【${title}】${option}`;
 }
 
+function resolveRecommendedIndex(
+  recommended: unknown,
+  recommendedIndex: unknown,
+  optionCount: number,
+): number {
+  if (optionCount <= 0) return -1;
+  if (
+    typeof recommendedIndex === 'number' &&
+    Number.isInteger(recommendedIndex) &&
+    recommendedIndex >= 0 &&
+    recommendedIndex < optionCount
+  ) {
+    return recommendedIndex;
+  }
+  return Boolean(recommended) ? 0 : -1;
+}
+
 export function asksAgain(e?: Partial<LedgerEvent> | null): boolean {
   if (!e) return false;
   return (
@@ -2937,15 +2954,7 @@ export function timeline(
           const offered = (Array.isArray(e.options) ? e.options : [])
             .map((opt, idx) => [squash(opt), squash(Array.isArray(e.option_notes) ? e.option_notes[idx] : '')] as const)
             .filter(([opt]) => Boolean(opt));
-          const recIdx =
-            typeof e.recommended_index === 'number' &&
-            Number.isInteger(e.recommended_index) &&
-            e.recommended_index >= 0 &&
-            e.recommended_index < offered.length
-              ? e.recommended_index
-              : Boolean(e.recommended) && offered.length > 0
-                ? 0
-                : -1;
+          const recIdx = resolveRecommendedIndex(e.recommended, e.recommended_index, offered.length);
           const qText = cleanTaskLog(e.text).text;
           const qCard: QuestionCardPart = {
             kind: 'question',
@@ -2976,7 +2985,7 @@ export function timeline(
         const offered = (Array.isArray(e.options) ? e.options : [])
           .map((opt, idx) => [squash(opt), squash(Array.isArray(e.option_notes) ? e.option_notes[idx] : '')] as const)
           .filter(([opt]) => Boolean(opt));
-        const recIdx = Boolean(e.recommended) && offered.length > 0 ? 0 : -1;
+        const recIdx = resolveRecommendedIndex(e.recommended, e.recommended_index, offered.length);
         const qText = cleanTaskLog(e.text).text;
         const qCard: QuestionCardPart = {
           kind: 'question',
@@ -3462,6 +3471,7 @@ export function bellNext(
 export function threadQuestion(
   task?: TaskRecord | null,
   blocks: TimelineBlock[] = [],
+  events: LedgerEvent[] = [],
 ): {
   key: string;
   title: string;
@@ -3473,12 +3483,15 @@ export function threadQuestion(
 } | null {
   if (!task?.id || task.status !== 'blocked' || task.answered || task.cleanup) return null;
 
+  const taskIds = new Set<string>([task.id]);
+  if (task.sourceId) taskIds.add(task.sourceId);
+
   for (let bi = blocks.length - 1; bi >= 0; bi--) {
     const b = blocks[bi];
     if (b.kind !== 'turn') continue;
     for (let ai = b.activities.length - 1; ai >= 0; ai--) {
       const act = b.activities[ai];
-      if (act.kind === 'question' && act.task === task.id && act.open) {
+      if (act.kind === 'question' && taskIds.has(act.task) && act.open) {
         if (act.answered || act.chosen >= 0) return null;
         return {
           key: act.key,
@@ -3493,6 +3506,44 @@ export function threadQuestion(
     }
   }
 
+  // Fallback to raw project conversation events when `blocks` is empty and `pm state`
+  // did not include `options`/`option_notes`/`recommended` on the task record.
+  const taskHasOptions =
+    Array.isArray(task.options) && task.options.some((o) => Boolean(squash(o)));
+  if (!taskHasOptions && Array.isArray(events) && events.length > 0) {
+    for (let ei = events.length - 1; ei >= 0; ei--) {
+      const ev = events[ei];
+      if (!ev) continue;
+      const type = ev.type ?? ev.kind;
+      if (type !== 'thread' && type !== 'question') continue;
+      const evTask = String(ev.task ?? '').trim();
+      if (!evTask || !taskIds.has(evTask)) continue;
+      if (type === 'thread' && ev.status && ev.status !== 'blocked') {
+        // Stop at the latest non-blocked transition so stale options from earlier rounds never leak.
+        break;
+      }
+      if (type === 'question' || ev.status === 'blocked') {
+        const offeredFromEv = (Array.isArray(ev.options) ? ev.options : [])
+          .map((o, idx) => [squash(o), squash(Array.isArray(ev.option_notes) ? ev.option_notes[idx] : '')] as const)
+          .filter(([o]) => Boolean(o));
+        const evText = cleanTaskLog(ev.text).text;
+        if (offeredFromEv.length > 0 || asksAgain(ev) || type === 'question') {
+          const recIdx = resolveRecommendedIndex(ev.recommended, ev.recommended_index, offeredFromEv.length);
+          const fallbackLatest = cleanTaskLog(typeof task.latest === 'string' ? task.latest : '').text;
+          return {
+            key: askKey(task.id),
+            title: String(task.title || ev.title || task.id),
+            text: evText || fallbackLatest,
+            options: offeredFromEv.map(([o]) => o),
+            optionNotes: offeredFromEv.map(([, why]) => why),
+            recommended: recIdx >= 0,
+            recommendedIndex: recIdx,
+          };
+        }
+      }
+    }
+  }
+
   const log = Array.isArray(task.log) ? task.log : [];
   const askingEntry = [...log]
     .reverse()
@@ -3503,7 +3554,7 @@ export function threadQuestion(
   const offered = (Array.isArray(task.options) ? task.options : [])
     .map((o, idx) => [squash(o), squash(Array.isArray(task.option_notes) ? task.option_notes[idx] : '')] as const)
     .filter(([o]) => Boolean(o));
-  const recIdx = Boolean(task.recommended) && offered.length > 0 ? 0 : -1;
+  const recIdx = resolveRecommendedIndex(task.recommended, task.recommended_index, offered.length);
 
   return {
     key: askKey(task.id),
@@ -3514,6 +3565,134 @@ export function threadQuestion(
     recommended: recIdx >= 0,
     recommendedIndex: recIdx,
   };
+}
+
+const QUESTION_PROMPT_LEAD_RE =
+  /^(?:please\s+(?:confirm|choose|select|pick|decide|specify|let\s+me\s+know|tell|provide|reply)\b|which\b|what\b|should\b|would\b|could\b|do\s+you\b|can\s+you\b|confirm\b|choose\b|pick\b|select\b|请(?:确认|选择|拍板|告知|说明|决定|指定|补充|回复|选)|需要你(?:确认|选择|拍板|决定|提供|回复)?|是否|你(?:希望|想|倾向|更倾向|要)|请问|下一步)/i;
+
+const QUESTION_PROMPT_TAIL_RE = /[?？:：]\s*$/;
+const MARKDOWN_NON_PROSE_LINE_RE = /^\s*(?:[-*+]|\d+[.)]|#{1,6}\s|>|\||```|~~~)/;
+
+function isQuestionPromptCandidate(text: string, maxLen: number): boolean {
+  const s = text.trim();
+  if (s.length < 4 || s.length > maxLen) return false;
+  if (MARKDOWN_NON_PROSE_LINE_RE.test(s)) return false;
+  return QUESTION_PROMPT_TAIL_RE.test(s) || QUESTION_PROMPT_LEAD_RE.test(s);
+}
+
+/**
+ * Splits a question card's body text into optional background `context` and a
+ * prominent core `prompt` sentence/paragraph, without dropping or mutating text.
+ */
+export function splitQuestionPrompt(rawText?: string | null): {
+  context: string;
+  prompt: string;
+} {
+  const trimmed = String(rawText ?? '').trim();
+  if (!trimmed) return { context: '', prompt: '' };
+
+  // 1. Multi-paragraph split (respecting fenced code blocks)
+  const lines = trimmed.split('\n');
+  const blocks: string[] = [];
+  let buf: string[] = [];
+  let inFence = false;
+  for (const line of lines) {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      inFence = !inFence;
+      buf.push(line);
+      continue;
+    }
+    if (!inFence && line.trim() === '') {
+      if (buf.length > 0) {
+        blocks.push(buf.join('\n').trim());
+        buf = [];
+      }
+      continue;
+    }
+    buf.push(line);
+  }
+  if (buf.length > 0) blocks.push(buf.join('\n').trim());
+
+  if (blocks.length >= 2) {
+    const lastBlock = blocks[blocks.length - 1];
+    if (!lastBlock.includes('\n') && isQuestionPromptCandidate(lastBlock, 240)) {
+      const ctx = blocks.slice(0, -1).join('\n\n').trim();
+      if (ctx.length >= 12) {
+        return { context: ctx, prompt: lastBlock };
+      }
+    }
+    return { context: '', prompt: trimmed };
+  }
+
+  // 2. Single-block multi-line split (only when plain prose, not fenced/list/table)
+  if (trimmed.includes('```') || trimmed.includes('~~~')) {
+    return { context: '', prompt: trimmed };
+  }
+  const nonEmptyLines = lines.map((l) => l.trim()).filter(Boolean);
+  if (nonEmptyLines.length >= 2) {
+    const lastLine = nonEmptyLines[nonEmptyLines.length - 1];
+    const prevLines = nonEmptyLines.slice(0, -1).join('\n').trim();
+    if (prevLines.length >= 16 && isQuestionPromptCandidate(lastLine, 220)) {
+      return { context: prevLines, prompt: lastLine };
+    }
+    return { context: '', prompt: trimmed };
+  }
+
+  // 3. Single-paragraph sentence split (e.g. "<context>。请确认……：" or "<context>. Which option?")
+  if (MARKDOWN_NON_PROSE_LINE_RE.test(trimmed)) {
+    return { context: '', prompt: trimmed };
+  }
+
+  let inBacktick = false;
+  let parenDepth = 0;
+  let lastSplitIdx = -1;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '`') {
+      inBacktick = !inBacktick;
+      continue;
+    }
+    if (inBacktick) continue;
+    if (ch === '(' || ch === '（' || ch === '[') {
+      parenDepth += 1;
+      continue;
+    }
+    if ((ch === ')' || ch === '）' || ch === ']') && parenDepth > 0) {
+      parenDepth -= 1;
+      continue;
+    }
+    if (parenDepth > 0) continue;
+
+    if (ch === '。' || ch === '！') {
+      let next = i + 1;
+      while (next < trimmed.length && /\s/.test(trimmed[next])) next += 1;
+      if (next < trimmed.length) {
+        lastSplitIdx = next;
+      }
+    } else if (ch === '.' || ch === '!') {
+      const nextCh = trimmed[i + 1] ?? '';
+      if (nextCh === ' ' || nextCh === '\t') {
+        let next = i + 1;
+        while (next < trimmed.length && /\s/.test(trimmed[next])) next += 1;
+        const startCh = trimmed[next] ?? '';
+        const prevWord = trimmed.slice(Math.max(0, i - 4), i).toLowerCase();
+        const isAbbrev = /(?:^|\s)(?:e\.g|i\.e|vs|mr|ms|dr|etc)$/.test(prevWord);
+        if (!isAbbrev && /[A-Z\u4e00-\u9fff]/.test(startCh)) {
+          lastSplitIdx = next;
+        }
+      }
+    }
+  }
+
+  if (lastSplitIdx > 0) {
+    const ctx = trimmed.slice(0, lastSplitIdx).trim();
+    const ask = trimmed.slice(lastSplitIdx).trim();
+    if (ctx.length >= 16 && isQuestionPromptCandidate(ask, 180)) {
+      return { context: ctx, prompt: ask };
+    }
+  }
+
+  return { context: '', prompt: trimmed };
 }
 
 export { isApiErrorMessageText } from './threads';
