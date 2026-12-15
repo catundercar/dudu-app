@@ -1329,7 +1329,13 @@ export function allPmRows(
     for (const tk of unansweredBlocked) {
       markTaskCounted(tk);
     }
-    const ledgerWaiting = typeof pm.waiting === 'number' ? pm.waiting : pc.waiting;
+    const pmTasksLoaded = merged.tasks.some((tk) => tk.pm === pm.name);
+    const ledgerWaiting =
+      typeof pm.waiting === 'number'
+        ? pm.waiting
+        : pmTasksLoaded
+          ? unansweredBlocked.length
+          : pc.waiting;
     const blockedTasks = Math.max(unansweredBlocked.length, ledgerWaiting);
 
     // Exclude zombie terminals from closed tasks' helpers as well.

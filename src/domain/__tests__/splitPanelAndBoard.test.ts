@@ -972,4 +972,45 @@ describe('splitPanel dual-mode layout, multi-tab workbench, terminals, documents
     expect(groups.online.map((r) => r.key)).toEqual(['dev/pm-shell-pm', 'dev/pm-sup-pm', 'dev/pm-ver-pm']);
     expect(groups.inactive.map((r) => r.key)).toEqual(['dev/pm-bare-pm', 'dev/pm-exited-pm', 'dev/pm-node-pm']);
   });
+
+  it('derives sidebar waiting count from live tasks rather than stale pm.counts.waiting once a task transitions to paused', () => {
+    const local: PmStatePayload = {
+      home: '/tmp/ledger',
+      lang: 'en',
+      pms: [
+        {
+          name: 'pm-orbit',
+          project: 'orbit',
+          slug: 'orbit',
+          repo: '/workspace/orbit',
+          pane: 'hc:t1',
+          terminal: 't1',
+          status: 'done',
+          counts: { working: 0, waiting: 2, review: 1, proposed: 0, merged_today: 0 },
+        },
+      ],
+      tasks: [
+        { id: 't-open-blocked', pm: 'pm-orbit', title: 'Decision A', status: 'blocked' },
+        { id: 't-now-paused', pm: 'pm-orbit', title: 'Task B', status: 'paused' },
+        { id: 't-cleanup', pm: 'pm-orbit', title: 'Cleanup C', status: 'blocked', cleanup: true },
+      ],
+      events: [],
+    };
+    const merged = mergeMachineStates(local, {});
+    const rows = allPmRows(merged, [
+      {
+        address: 't1',
+        state: 'live',
+        cwd: '/workspace/orbit',
+        created_ms: 1,
+        argv: ['claude'],
+        labels: { pm: 'orbit' },
+        status: { state: 'done', app: 'claude' },
+      },
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].waiting).toBe(1);
+    expect(rows[0].attention?.blockedTasks).toBe(1);
+    expect(rows[0].attention?.total).toBe(1);
+  });
 });

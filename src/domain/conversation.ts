@@ -2366,17 +2366,77 @@ export function timeline(
   const numOf = (id: string, ev?: LedgerEvent) =>
     taskNumber(byId.get(id)) ?? taskNumber(ev) ?? taskNumber(opts.taskNumbers?.[id]);
 
+  const minuteOf = (at?: string) => String(at ?? '').slice(0, 16);
   const newestThreadEv = new Map<string, LedgerEvent>();
+  const blockedEvTextsBeforeLatest = new Map<string, Set<string>>();
+  const sawBlockedBeforeLatest = new Set<string>();
+  const pendingBlockedTexts = new Map<string, Set<string>>();
   for (const e of events) {
-    if ((e.type ?? e.kind) === 'thread' && e.task) newestThreadEv.set(e.task, e);
+    if ((e.type ?? e.kind) !== 'thread' || !e.task) continue;
+    const tid = threadFor(foldedTasks, e.task);
+    const st = String(e.status ?? '').trim();
+    if (st === 'blocked') {
+      const texts = pendingBlockedTexts.get(tid) ?? new Set<string>();
+      const cleaned = cleanTaskLog(e.text).text;
+      if (cleaned) texts.add(cleaned);
+      if (typeof e.text === 'string' && e.text.trim()) texts.add(e.text.trim());
+      pendingBlockedTexts.set(tid, texts);
+    } else if (st && pendingBlockedTexts.has(tid)) {
+      sawBlockedBeforeLatest.add(tid);
+      blockedEvTextsBeforeLatest.set(tid, new Set(pendingBlockedTexts.get(tid)!));
+    }
+    newestThreadEv.set(e.task, e);
+    if (tid !== e.task) newestThreadEv.set(tid, e);
   }
+
+  const resolveTaskStatus = (
+    resolvedId: string,
+    tk: TaskRecord | undefined,
+    last: LedgerEvent,
+  ): string => {
+    const tkStatus = String(tk?.status ?? '');
+    const lastStatus = String(last.status ?? '').trim();
+    if (!tkStatus) return lastStatus;
+    if (tkStatus !== 'blocked' || !lastStatus || lastStatus === 'blocked') return tkStatus;
+
+    // `conversation.jsonl` can reflect a transition out of `blocked` (e.g. `paused`, `in_progress`,
+    // `review`, `done`) before the global `pm.py state` snapshot refreshes.
+    const lastMin = minuteOf(last.at ?? last.ts);
+    const tkUpdatedMin = minuteOf(tk?.updated);
+    const tkAskedMin = minuteOf(
+      (tk as Record<string, unknown> | undefined)?.asked_at as string | undefined,
+    );
+
+    if (tkAskedMin && lastMin && lastMin < tkAskedMin) {
+      return tkStatus;
+    }
+    if (tkUpdatedMin && lastMin && lastMin > tkUpdatedMin) {
+      return lastStatus;
+    }
+    if (sawBlockedBeforeLatest.has(resolvedId)) {
+      if (tkUpdatedMin && lastMin && lastMin < tkUpdatedMin) {
+        return tkStatus;
+      }
+      const rawLatest = typeof tk?.latest === 'string' ? tk.latest.trim() : '';
+      const cleanLatest = cleanTaskLog(rawLatest).text;
+      const latestIsBlocked = /\bstatus\s*=\s*blocked\b/.test(rawLatest);
+      if (latestIsBlocked && cleanLatest) {
+        const seenTexts = blockedEvTextsBeforeLatest.get(resolvedId);
+        if (seenTexts && seenTexts.size > 0 && !seenTexts.has(cleanLatest) && !seenTexts.has(rawLatest)) {
+          return tkStatus;
+        }
+      }
+      return lastStatus;
+    }
+    return tkStatus;
+  };
 
   const nowTask = (rawId: string): ThreadSpawnRow => {
     const resolvedId = threadFor(foldedTasks, rawId);
     const tk = byId.get(resolvedId) ?? byId.get(rawId);
-    const last = newestThreadEv.get(rawId) || ({} as LedgerEvent);
+    const last = newestThreadEv.get(resolvedId) ?? newestThreadEv.get(rawId) ?? ({} as LedgerEvent);
     const num = numOf(resolvedId, last);
-    const status = String(tk?.status ?? last.status ?? '');
+    const status = resolveTaskStatus(resolvedId, tk, last);
     const cleanup = Boolean(tk?.cleanup);
     const offline = disconnected({ ...tk, status });
     const answered = !cleanup && status === 'blocked' && Boolean(tk?.answered);
@@ -2427,7 +2487,6 @@ export function timeline(
   }
   const incidentsByKey = new Map<string, IncidentMeta>();
 
-  const minuteOf = (at?: string) => String(at ?? '').slice(0, 16);
   const askedAtOf = (id: string) => String((byId.get(id) as Record<string, unknown> | undefined)?.asked_at ?? '');
   const isAskingEvent = (e: LedgerEvent, was?: string): boolean =>
     e.status === 'blocked' &&
@@ -3002,7 +3061,7 @@ export function timeline(
           notes: offered.map(([, why]) => why),
           recommended: recIdx >= 0,
           recommendedIndex: recIdx,
-          open: !cur || cur.status === 'blocked',
+          open: false,
           chosen: -1,
           links: parseInlineLinks(qText, foldedTasks, refCtx),
         };
@@ -3012,14 +3071,17 @@ export function timeline(
     }
   }
 
-  // Only a task's newest question (while the task is still blocked) is open for answering
+  // Only a task's newest question (while the task is still blocked and not cleanup) is open for answering
   const seenOpenQuestionForTask = new Set<string>();
   for (let i = flat.length - 1; i >= 0; i--) {
     const it = flat[i];
     if (it.kind !== 'question' || seenOpenQuestionForTask.has(it.task)) continue;
     seenOpenQuestionForTask.add(it.task);
     if (byId.has(it.task) || newestThreadEv.has(it.task)) {
-      it.open = nowTask(it.task).status === 'blocked';
+      const cur = nowTask(it.task);
+      it.open = cur.status === 'blocked' && !cur.cleanup;
+    } else {
+      it.open = true;
     }
   }
 
@@ -3304,6 +3366,119 @@ function computeAnsweredFromFlat(items: FlatAnswerInput[]): Set<string> {
   return out;
 }
 
+const TIMELINE_BLOCK_ONLY_KINDS = new Set([
+  'day',
+  'turn',
+  'typing',
+  'incident',
+  'system_notice',
+]);
+
+function isTimelineBlockList(list: unknown[]): list is TimelineBlock[] {
+  return list.some((x) => {
+    if (!x || typeof x !== 'object') return false;
+    const rec = x as Record<string, unknown>;
+    if ('parts' in rec || 'rawText' in rec) return true;
+    if ('type' in rec) return false;
+    const kind = String(rec.kind ?? '');
+    if (TIMELINE_BLOCK_ONLY_KINDS.has(kind)) return true;
+    return kind === 'reminder' && 'failedCards' in rec;
+  });
+}
+
+function matchPendingAnsweredFromBlocks(
+  blocks: TimelineBlock[],
+  pending: PendingMessage[],
+  tasks: TaskRecord[],
+): Set<string> {
+  const out = new Set<string>();
+  if (!pending.length) return out;
+  const openQuestions: QuestionCardPart[] = [];
+  for (const b of blocks) {
+    if (b.kind !== 'turn') continue;
+    for (const act of b.activities) {
+      if (act.kind === 'question' && act.open) openQuestions.push(act);
+    }
+  }
+  const folded = foldReviews(tasks);
+  for (const p of pending) {
+    if (!p || p.status === 'failed' || p.failed || p.error) continue;
+    const qKey = p.questionKey || p.question || '';
+    if (qKey) {
+      if (qKey.startsWith(ASK_PREFIX)) {
+        out.add(qKey.slice(ASK_PREFIX.length));
+        continue;
+      }
+      const byKey = openQuestions.find((q) => q.key === qKey);
+      if (byKey) {
+        out.add(byKey.task);
+        continue;
+      }
+    }
+    const words = squash(p.text);
+    if (!words) continue;
+    let matched = false;
+    for (let i = openQuestions.length - 1; i >= 0; i--) {
+      const q = openQuestions[i];
+      if (q.title && words.startsWith(squash(answerText(q.title, '')))) {
+        out.add(q.task);
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      for (let i = folded.length - 1; i >= 0; i--) {
+        const tk = folded[i];
+        if (
+          tk?.id &&
+          tk.status === 'blocked' &&
+          !tk.cleanup &&
+          tk.title &&
+          words.startsWith(squash(answerText(tk.title, '')))
+        ) {
+          out.add(tk.id);
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Extracts task IDs whose conversation timeline already reflects a transition out of `blocked`
+ * (e.g. `paused`, `in_progress`, `review`, `done`, `merged`, `abandoned`) so bell counts and
+ * stops clear immediately even before `pm.py state` refreshes.
+ */
+export function resolvedTasksFromBlocks(blocks: TimelineBlock[] = []): Set<string> {
+  const resolved = new Set<string>();
+  const questionTasks = new Set<string>();
+  const openQuestionTasks = new Set<string>();
+
+  for (const b of Array.isArray(blocks) ? blocks : []) {
+    if (b.kind !== 'turn') continue;
+    for (const act of b.activities) {
+      if (act.kind === 'threads') {
+        for (const r of act.rows) {
+          if (r.task && r.status && r.status !== 'blocked') {
+            resolved.add(r.task);
+          }
+        }
+      } else if (act.kind === 'question' && act.task) {
+        questionTasks.add(act.task);
+        if (act.open) openQuestionTasks.add(act.task);
+      }
+    }
+  }
+
+  for (const taskId of questionTasks) {
+    if (!openQuestionTasks.has(taskId)) {
+      resolved.add(taskId);
+    }
+  }
+  return resolved;
+}
+
 /**
  * Computes the set of blocked task IDs that the user has optimistically or durably answered
  * (either via clicking a quick option or sending a message prefixed with `【<task title>】`).
@@ -3315,16 +3490,11 @@ export function answeredTasks(
   tasks: TaskRecord[] = [],
 ): Set<string> {
   const list = Array.isArray(eventsOrBlocks) ? eventsOrBlocks : [];
-  const looksLikeBlocks = list.some(
-    (x) => x && typeof x === 'object' && ('parts' in x || (x as { kind?: string }).kind === 'day' || 'rawText' in x),
-  );
-
-  let blocks: TimelineBlock[];
-  if (looksLikeBlocks && !pending.length) {
-    blocks = list as TimelineBlock[];
-  } else {
-    blocks = timeline(list as LedgerEvent[], tasks, null, { pending });
-  }
+  const pendingList = Array.isArray(pending) ? pending : [];
+  const alreadyBlocks = isTimelineBlockList(list);
+  const blocks: TimelineBlock[] = alreadyBlocks
+    ? list
+    : timeline(list as LedgerEvent[], tasks, null, { pending: pendingList });
 
   const flatForCheck: FlatAnswerInput[] = [];
   for (const b of blocks) {
@@ -3333,7 +3503,13 @@ export function answeredTasks(
       for (const a of b.activities) flatForCheck.push(a);
     }
   }
-  return computeAnsweredFromFlat(flatForCheck);
+  const out = computeAnsweredFromFlat(flatForCheck);
+  if (alreadyBlocks && pendingList.length) {
+    for (const id of matchPendingAnsweredFromBlocks(blocks, pendingList, tasks)) {
+      out.add(id);
+    }
+  }
+  return out;
 }
 
 export function markAnswered<T extends TaskRecord>(tasks: T[] = [], answered: Set<string>): T[] {
@@ -3341,6 +3517,27 @@ export function markAnswered<T extends TaskRecord>(tasks: T[] = [], answered: Se
   return tasks.map((tk) =>
     tk?.status === 'blocked' && !tk.answered && answered.has(tk.id) ? { ...tk, answered: true } : tk,
   );
+}
+
+function markSettled<T extends TaskRecord>(
+  tasks: T[] = [],
+  answered: Set<string>,
+  resolved: Set<string>,
+): T[] {
+  if (!answered.size && !resolved.size) return tasks;
+  return tasks.map((tk) => {
+    if (!tk) return tk;
+    const isResolved =
+      resolved.has(tk.id) ||
+      (typeof tk.review_of === 'string' && Boolean(tk.review_of) && resolved.has(tk.review_of));
+    if (isResolved && tk.status === 'blocked') {
+      return { ...tk, status: 'paused', answered: true };
+    }
+    if (tk.status === 'blocked' && !tk.answered && answered.has(tk.id)) {
+      return { ...tk, answered: true };
+    }
+    return tk;
+  });
 }
 
 export function waitingCount(pm: PmRecord | string | null | undefined, tasks: TaskRecord[] = []): number {
@@ -3374,38 +3571,54 @@ export function bellStops(
   pm: PmRecord | string | null = null,
   pending: PendingMessage[] = [],
 ): BellStop[] {
-  const isBlocks = (eventsOrBlocks as TimelineBlock[]).some(
-    (x) => x && typeof x === 'object' && ('parts' in x || 'rawText' in x),
-  );
-  const blocks: TimelineBlock[] = isBlocks
-    ? (eventsOrBlocks as TimelineBlock[])
-    : timeline(eventsOrBlocks as LedgerEvent[], tasks, pm, { pending });
+  const list = Array.isArray(eventsOrBlocks) ? eventsOrBlocks : [];
+  const pendingList = Array.isArray(pending) ? pending : [];
+  const blocks: TimelineBlock[] = isTimelineBlockList(list)
+    ? list
+    : timeline(list as LedgerEvent[], tasks, pm, { pending: pendingList });
+
+  const answered = answeredTasks(blocks, pendingList, tasks);
+  const resolved = resolvedTasksFromBlocks(blocks);
+  const raw = Array.isArray(tasks) ? tasks : [];
+  const folded = foldReviews(markSettled(raw, answered, resolved));
+  const byId = new Map(folded.map((tk) => [tk.id, tk]));
 
   const openQuestions: Array<{ q: QuestionCardPart; blockKey: string }> = [];
   const askedTasks = new Set<string>();
-  for (const b of blocks) {
+  const seenCardTasks = new Set<string>();
+  for (let bi = blocks.length - 1; bi >= 0; bi--) {
+    const b = blocks[bi];
     if (b.kind !== 'turn') continue;
-    for (const act of b.activities) {
+    for (let ai = b.activities.length - 1; ai >= 0; ai--) {
+      const act = b.activities[ai];
       if (act.kind === 'question' && act.open) {
         askedTasks.add(act.task);
-        if (!act.answered && act.chosen < 0) {
+        const tk = byId.get(act.task);
+        const stillWaiting = !tk || (tk.status === 'blocked' && !tk.answered && !tk.cleanup);
+        if (
+          stillWaiting &&
+          !act.answered &&
+          act.chosen < 0 &&
+          !answered.has(act.task) &&
+          !resolved.has(act.task) &&
+          !seenCardTasks.has(act.task)
+        ) {
+          seenCardTasks.add(act.task);
           openQuestions.push({ q: act, blockKey: b.key });
         }
       }
     }
   }
 
-  // Newest open unanswered question cards first
-  const cardStops: BellStop[] = openQuestions.reverse().map(({ q, blockKey }) => ({
+  // Newest open unanswered question cards first (already collected newest -> oldest)
+  const cardStops: BellStop[] = openQuestions.map(({ q, blockKey }) => ({
     key: q.key,
     kind: 'question',
     task: q.task,
     blockKey,
   }));
 
-  const answered = answeredTasks(blocks);
   const pmName = typeof pm === 'string' ? pm : pm?.name;
-  const folded = foldReviews(tasks);
   const threadStops: BellStop[] = folded
     .filter(
       (tk) =>
@@ -3414,7 +3627,8 @@ export function bellStops(
         !tk.cleanup &&
         (!pmName || tk.pm === pmName) &&
         !askedTasks.has(tk.id) &&
-        !answered.has(tk.id),
+        !answered.has(tk.id) &&
+        !resolved.has(tk.id),
     )
     .map((tk) => ({
       key: `thread:${tk.id}`,
@@ -3434,20 +3648,32 @@ export function bellCount(
 ): number {
   const raw = Array.isArray(tasks) ? tasks : [];
   const folded = foldReviews(raw);
-  const base = waitingCount(pm, folded);
-  const answered =
-    answeredOrEvents instanceof Set
-      ? answeredOrEvents
-      : Array.isArray(answeredOrEvents)
-        ? answeredTasks(answeredOrEvents, pending, raw)
-        : new Set<string>();
-
-  if (!answered.size) return base;
   const pmName = typeof pm === 'string' ? pm : pm?.name;
-  const before = folded.filter((tk) => (!pmName || tk.pm === pmName) && tk.status === 'blocked' && !tk.answered).length;
-  const after = foldReviews(markAnswered(raw, answered)).filter(
-    (tk) => (!pmName || tk.pm === pmName) && tk.status === 'blocked' && !tk.answered,
-  ).length;
+  const projectFolded = folded.filter((tk) => !pmName || tk.pm === pmName);
+  const isWaitingTask = (tk: TaskRecord) =>
+    (!pmName || tk.pm === pmName) && tk.status === 'blocked' && !tk.answered && !tk.cleanup;
+
+  let answered = new Set<string>();
+  let resolved = new Set<string>();
+  if (answeredOrEvents instanceof Set) {
+    answered = answeredOrEvents;
+  } else if (Array.isArray(answeredOrEvents) && answeredOrEvents.length > 0) {
+    const blocks: TimelineBlock[] = isTimelineBlockList(answeredOrEvents)
+      ? answeredOrEvents
+      : timeline(answeredOrEvents as LedgerEvent[], raw, pm ?? null, { pending });
+    answered = answeredTasks(blocks, pending, raw);
+    resolved = resolvedTasksFromBlocks(blocks);
+  }
+
+  if (projectFolded.length > 0) {
+    const settledTasks = answered.size || resolved.size ? markSettled(raw, answered, resolved) : raw;
+    return foldReviews(settledTasks).filter(isWaitingTask).length;
+  }
+
+  const base = waitingCount(pm, folded);
+  if (!answered.size && !resolved.size) return base;
+  const before = folded.filter(isWaitingTask).length;
+  const after = foldReviews(markSettled(raw, answered, resolved)).filter(isWaitingTask).length;
   return Math.max(0, base - Math.max(0, before - after));
 }
 

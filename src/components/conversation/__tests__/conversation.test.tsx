@@ -1263,4 +1263,132 @@ describe('Conversation Engine Helpers & Components', () => {
     });
     expect(incEl()!.textContent).toContain('×2');
   });
+
+  it('drops header bell badge immediately when a blocked task turns paused in conversation events and excludes 24h stale reminders', async () => {
+    const pm = createMockPm({
+      waiting: undefined,
+      counts: { working: 0, waiting: 2, review: 1, proposed: 0, merged_today: 0 },
+    });
+    const staleTasks: TaskRecord[] = [
+      {
+        id: 'task-stay',
+        number: 31,
+        pm: 'pm-orbit',
+        title: 'Choose deploy mode',
+        status: 'blocked',
+        answered: false,
+        updated: '2026-12-12 10:00',
+        asked_at: '2026-12-12 10:00',
+        options: ['Local only', 'Canary'],
+      },
+      {
+        id: 'task-paused',
+        number: 32,
+        pm: 'pm-orbit',
+        title: 'Renew mobile cert',
+        status: 'blocked',
+        answered: false,
+        updated: '2026-12-14 11:38',
+        asked_at: '2026-12-14 11:38',
+        options: ['Renew now', 'Hold'],
+      },
+    ];
+    const events: LedgerEvent[] = [
+      {
+        at: '2026-12-12 10:00:10',
+        type: 'thread',
+        by: 'hc:t4',
+        task: 'task-stay',
+        status: 'blocked',
+        title: 'Choose deploy mode',
+        text: 'status=blocked; Choose deploy mode',
+        options: ['Local only', 'Canary'],
+      },
+      {
+        at: '2026-12-14 09:00:00',
+        type: 'reminder',
+        source: 'outbox',
+        topic: 'stale',
+        card: 'oc-stale-99',
+        event_key: 'outbox:orbit:oc-stale-99',
+        title: '1 item waiting on you for 24h+',
+        items: [{ item: 'task:task-stay', kind: 'pending_confirmation', title: 'Choose deploy mode', idle_h: 24 }],
+      },
+      {
+        at: '2026-12-14 11:38:12',
+        type: 'thread',
+        by: 'hc:t4',
+        task: 'task-paused',
+        status: 'blocked',
+        title: 'Renew mobile cert',
+        text: 'status=blocked; Renew mobile cert',
+        options: ['Renew now', 'Hold'],
+      },
+      {
+        at: '2026-12-14 11:55:22',
+        type: 'thread',
+        by: 'hc:t4',
+        task: 'task-paused',
+        status: 'paused',
+        title: 'Renew mobile cert',
+        text: 'status=paused; Paused by user request',
+      },
+    ];
+
+    vi.spyOn(tauriBridge, 'pmState').mockResolvedValue({
+      home: '/tmp/dudu-test',
+      lang: 'en',
+      pms: [pm],
+      tasks: staleTasks,
+      events,
+    });
+    vi.spyOn(tauriBridge, 'hcTerminals').mockResolvedValue({
+      terminals: [
+        {
+          address: 't4',
+          cwd: '/Users/user/repos/orbit',
+          state: 'live',
+          created_ms: Date.now() - 60_000,
+          labels: { pm: 'orbit' },
+          argv: ['claude'],
+          status: { state: 'idle', app: 'claude' },
+        },
+      ],
+      machines: [],
+    });
+    vi.spyOn(tauriBridge, 'pmProjectQuery').mockImplementation(async (sub) => {
+      if (sub === 'events') return { events, from: 0, offset: 512, earlier: false };
+      return { files: [] };
+    });
+    vi.spyOn(tauriBridge, 'pmExec').mockResolvedValue({
+      code: 0,
+      stdout: '{"ok":true,"status":"accepted"}',
+      stderr: '',
+    });
+
+    await act(async () => {
+      root = createRoot(container);
+      root.render(
+        <AppProvider>
+          <ProjectConversationView />
+        </AppProvider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Bell badge must show 1 (only `task-stay`), NOT 2 (`task-paused` already paused, reminder excluded).
+    expect(container.querySelector('[data-testid="bell-badge"]')?.textContent).toBe('1');
+
+    // Answering `task-stay` immediately drops the bell badge to 0 even while `currentPending` is non-empty.
+    const optA = container.querySelector('[data-testid="question-opt-A"]') as HTMLButtonElement;
+    expect(optA).toBeTruthy();
+    await act(async () => {
+      optA.click();
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-testid="bell-badge"]')).toBeNull();
+  });
 });

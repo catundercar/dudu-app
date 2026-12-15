@@ -2965,7 +2965,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
     const folded = foldReviews(mergedState.tasks);
     const waitingTasks = folded.filter(
-      (tk) => activePmSet.has(tk.pm) && tk.status === 'blocked' && !tk.answered,
+      (tk) => activePmSet.has(tk.pm) && tk.status === 'blocked' && !tk.answered && !tk.cleanup,
     );
 
     const trayItems: TrayWaitingItem[] = waitingTasks.slice(0, 20).map((tk) => ({

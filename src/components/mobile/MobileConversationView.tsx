@@ -84,6 +84,7 @@ import {
   type QuestionCardPart,
   type QuoteItem,
   type ReminderTimelineBlock,
+  resolvedTasksFromBlocks,
   searchConversationMessages,
   settlePending,
   snapshotLegacyEchoes,
@@ -1937,6 +1938,11 @@ const MobileConversation: React.FC<MobileConversationViewProps> = ({
   }, []);
 
   // Bell count & cycling
+  const resolvedTaskSet = useMemo(
+    () => resolvedTasksFromBlocks(timelineBlocks),
+    [timelineBlocks],
+  );
+
   const optimisticAnsweredSet = useMemo(() => {
     const base = answeredTasks(timelineBlocks, currentPending, projectTasks);
     for (const blk of timelineBlocks) {
@@ -1950,10 +1956,16 @@ const MobileConversation: React.FC<MobileConversationViewProps> = ({
     return base;
   }, [timelineBlocks, currentPending, projectTasks, optimisticChosenByKey]);
 
-  const bellBadgeCount = useMemo(
-    () => bellCount(effectivePm, projectTasks, optimisticAnsweredSet, currentPending),
-    [effectivePm, projectTasks, optimisticAnsweredSet, currentPending],
-  );
+  const bellBadgeCount = useMemo(() => {
+    const settled = new Set<string>(optimisticAnsweredSet);
+    for (const id of resolvedTaskSet) settled.add(id);
+    for (const tk of projectTasks) {
+      if (typeof tk.review_of === 'string' && tk.review_of && resolvedTaskSet.has(tk.review_of)) {
+        settled.add(tk.id);
+      }
+    }
+    return bellCount(effectivePm, projectTasks, settled, currentPending);
+  }, [effectivePm, projectTasks, optimisticAnsweredSet, resolvedTaskSet, currentPending]);
 
   const handleBellTap = useCallback(() => {
     if (!effectivePm) return;
@@ -2354,7 +2366,7 @@ const MobileConversation: React.FC<MobileConversationViewProps> = ({
   );
 
   const effectiveHeaderWaiting =
-    optimisticAnsweredSet.size > 0
+    optimisticAnsweredSet.size > 0 || resolvedTaskSet.size > 0
       ? bellBadgeCount
       : Math.max(bellBadgeCount, currentPmRow?.waiting ?? 0);
 
