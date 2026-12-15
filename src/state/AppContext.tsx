@@ -31,11 +31,13 @@ import type {
 import {
   type AdaptiveLayoutState,
   type AdaptiveSidebarCoordinationState,
+  APP_ZOOM_DEFAULT,
   activateSideTab,
   applyWorkbenchEventToSidePanel,
   backToIndex,
   BOARD_VIEW_MODE_STORAGE_KEY,
   type BoardViewMode,
+  clampAppZoom,
   closeSidePanel,
   createSidePanelState,
   deriveWorkbenchTabTitle,
@@ -52,6 +54,7 @@ import {
   makePmUnreadScopeKey,
   makeSidePanelStorageKey,
   makeWorkbenchScopeKey,
+  matchAppZoomShortcut,
   matchWorkbenchShortcut,
   type MergedPmState,
   mergeMachineStates,
@@ -68,10 +71,14 @@ import {
   type PmReplyCursor,
   pmReplyCursorsEqual,
   projectDisplayName,
+  type ProjectListGroupMode,
+  readCollapsedMachineGroups,
   readPanelSizes,
+  readProjectListGroupMode,
   readQuickOpenTabs,
   readShowLibraryMemoryTabs,
   readSidePanelTabs,
+  readStoredAppZoom,
   readStoredPmReplyCursors,
   readStoredSidebarWidth,
   reconcileAdaptiveSidebar,
@@ -85,10 +92,12 @@ import {
   saveQuickOpenTabs,
   saveShowLibraryMemoryTabs,
   saveSidePanelTabs,
+  saveStoredAppZoom,
   saveStoredSidebarWidth,
   setIndexTab,
   type SidePanelState,
   type SideTab,
+  stepAppZoom,
   type StoredPmReplyCursor,
   type ThemeName,
   THEME_NAMES,
@@ -98,6 +107,8 @@ import {
   type WorkbenchShellSession,
   type WorkbenchToolKind,
   withMention,
+  writeCollapsedMachineGroups,
+  writeProjectListGroupMode,
   writeStoredPmReplyCursors,
 } from '../domain';
 import {
@@ -164,6 +175,12 @@ export interface AppContextValue {
   setLang: (lang: Lang) => void;
   theme: ThemeName;
   setTheme: (theme: ThemeName) => void;
+  appZoom: number;
+  appZoomSupported: boolean;
+  setAppZoom: (zoom: number) => void;
+  zoomAppIn: () => void;
+  zoomAppOut: () => void;
+  resetAppZoom: () => void;
 
   adaptiveLayout: AdaptiveLayoutState;
   sidebarCollapsed: boolean;
@@ -181,6 +198,10 @@ export interface AppContextValue {
   activePage: 'project' | 'board' | 'quick';
   boardViewMode: BoardViewMode;
   setBoardViewMode: (mode: BoardViewMode) => void;
+  projectGroupMode: ProjectListGroupMode;
+  setProjectGroupMode: (mode: ProjectListGroupMode) => void;
+  collapsedMachineGroups: string[];
+  toggleMachineGroupCollapsed: (machineKey: string) => void;
   boardScopePm: string;
   headerRequest: { project: string; view: 'folders' | 'advisor' } | null;
   clearHeaderRequest: () => void;
@@ -288,6 +309,8 @@ export interface AppContextValue {
   refreshAll: () => Promise<void>;
   refreshRemote: (opts?: { reset?: boolean }) => Promise<void>;
   refreshTerminals: () => Promise<void>;
+  /** Refresh remote projects and terminals after a remote machine changed. */
+  refreshMachines: () => Promise<void>;
   /** Re-reads agent setup; resolves to the new status (null when it failed or the host changed). */
   refreshSetup: () => Promise<SetupStatusPayload | null>;
   runSetup: (opts?: { agents?: string[]; uninstall?: boolean }) => Promise<CommandResult>;
@@ -633,6 +656,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [boardViewMode, setBoardViewModeState] = useState<BoardViewMode>(() =>
     migrateBoardViewMode(readStoredString(BOARD_VIEW_MODE_KEY, 'flow')),
   );
+  const [projectGroupMode, setProjectGroupModeState] = useState<ProjectListGroupMode>(() =>
+    readProjectListGroupMode(),
+  );
+  const [collapsedMachineGroups, setCollapsedMachineGroups] = useState<string[]>(() =>
+    readCollapsedMachineGroups(),
+  );
 
   const [activePage, setActivePage] = useState<'project' | 'board' | 'quick'>('project');
   const [boardScopePm, setBoardScopePm] = useState<string>('');
@@ -667,6 +696,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [showLibraryMemoryTabs, setShowLibraryMemoryTabsState] = useState<boolean>(() =>
     readShowLibraryMemoryTabs(),
   );
+  const appZoomSupported = tauriBridge.isDesktopAppZoomSupported();
+  const initialAppZoom = appZoomSupported ? readStoredAppZoom() : APP_ZOOM_DEFAULT;
+  const [appZoom, setAppZoomState] = useState<number>(initialAppZoom);
+  const appZoomRef = useRef<number>(initialAppZoom);
+  const appliedAppZoomRef = useRef<number>(APP_ZOOM_DEFAULT);
+  const appZoomReqIdRef = useRef<number>(0);
+  const lastConfirmedZoomReqIdRef = useRef<number>(0);
+  const appZoomMountedRef = useRef<boolean>(true);
   const [machinesModalOpen, setMachinesModalOpen] = useState<boolean>(false);
   const [envSetupModalOpen, setEnvSetupModalOpen] = useState<boolean>(false);
   const [tokenUsageOpen, setTokenUsageOpen] = useState<boolean>(false);
@@ -720,9 +757,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // First launch: a new user (no projects yet, setup never finished or skipped) gets the setup
   // flow; someone with projects is never interrupted. The old environment pop-up still opens by
   // itself only when setup does not and a bundled dependency is missing.
+  // Decide once the first read of this machine's projects is over (`loading`), without waiting
+  // for the remote poll: that runs `hc exec` on every paired machine (seconds, up to its timeout
+  // for one that is offline). Remote projects seen before are already counted, from the cached
+  // project list. Only a read that worked (`localFetched`) can show there are no projects: when
+  // it failed, an existing user with no cached list would look new, so setup is not opened.
   const projectCount = mergedState.pms.length;
   useEffect(() => {
-    if (firstRunCheckedRef.current || !bootstrap || !projectsLoaded) return;
+    if (firstRunCheckedRef.current || !bootstrap || loading) return;
     if (!tauriBridge.isTauri() || bootstrap.platform === 'browser') return;
     if (tauriBridge.isIosOrMobilePlatform() || tauriBridge.isRemoteModeActive()) return;
     firstRunCheckedRef.current = true;
@@ -730,7 +772,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (
       shouldAutoOpenOnboarding({
         desktopHost: true,
-        projectsLoaded,
+        projectsLoaded: localFetched,
         projectCount,
         record: readOnboardingRecord(),
       })
@@ -756,7 +798,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (missing) {
       setEnvSetupModalOpen(true);
     }
-  }, [bootstrap, projectsLoaded, projectCount]);
+  }, [bootstrap, loading, localFetched, projectCount]);
 
   const lang: Lang = useMemo(
     () => langOverride ?? normalizeLang(localState.lang ?? 'zh'),
@@ -804,6 +846,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* ignore */
     }
+  }, []);
+
+  const setProjectGroupMode = useCallback((mode: ProjectListGroupMode) => {
+    const normalized: ProjectListGroupMode = mode === 'machine' ? 'machine' : 'status';
+    setProjectGroupModeState(normalized);
+    writeProjectListGroupMode(undefined, normalized);
+  }, []);
+
+  const toggleMachineGroupCollapsed = useCallback((machineKey: string) => {
+    const key = String(machineKey ?? '').trim();
+    if (!key) return;
+    setCollapsedMachineGroups((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      writeCollapsedMachineGroups(undefined, next);
+      return next;
+    });
   }, []);
 
   const toggleSidebarRef = useRef<{ mode: AdaptiveLayoutState['mode']; rightOpen: boolean }>({
@@ -1429,6 +1487,108 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       trackedByScopeRef.current.set(scopeKey, nextTabs);
     }
   }, [sidePanelsByProject, sidePanelScopeKey, sidePanel, currentProjectSlug, lang]);
+
+  const applyAppZoom = useCallback(
+    (nextZoom: number) => {
+      if (!appZoomSupported) return;
+      const clamped = clampAppZoom(nextZoom);
+      const reqId = ++appZoomReqIdRef.current;
+      appZoomRef.current = clamped;
+      setAppZoomState(clamped);
+
+      let pending: Promise<number>;
+      try {
+        pending = Promise.resolve(tauriBridge.appSetZoom(clamped));
+      } catch (err) {
+        pending = Promise.reject(err);
+      }
+
+      void pending
+        .then((applied) => {
+          const resolved = clampAppZoom(typeof applied === 'number' ? applied : clamped);
+          if (reqId > lastConfirmedZoomReqIdRef.current) {
+            lastConfirmedZoomReqIdRef.current = reqId;
+            appliedAppZoomRef.current = resolved;
+            saveStoredAppZoom(resolved);
+          }
+          if (appZoomMountedRef.current && reqId === appZoomReqIdRef.current) {
+            appZoomRef.current = resolved;
+            setAppZoomState(resolved);
+          }
+        })
+        .catch((err) => {
+          console.warn('[dudu] Failed to apply native desktop zoom:', err);
+          if (appZoomMountedRef.current && reqId === appZoomReqIdRef.current) {
+            const rollback = appliedAppZoomRef.current;
+            appZoomRef.current = rollback;
+            setAppZoomState(rollback);
+          }
+        });
+    },
+    [appZoomSupported],
+  );
+
+  const setAppZoom = useCallback(
+    (nextZoom: number) => {
+      applyAppZoom(nextZoom);
+    },
+    [applyAppZoom],
+  );
+
+  const zoomAppIn = useCallback(() => {
+    if (!appZoomSupported) return;
+    applyAppZoom(stepAppZoom(appZoomRef.current, 'in'));
+  }, [appZoomSupported, applyAppZoom]);
+
+  const zoomAppOut = useCallback(() => {
+    if (!appZoomSupported) return;
+    applyAppZoom(stepAppZoom(appZoomRef.current, 'out'));
+  }, [appZoomSupported, applyAppZoom]);
+
+  const resetAppZoom = useCallback(() => {
+    applyAppZoom(APP_ZOOM_DEFAULT);
+  }, [applyAppZoom]);
+
+  // Apply persisted zoom level to the native desktop WebView on launch
+  useEffect(() => {
+    appZoomMountedRef.current = true;
+    if (appZoomSupported) {
+      applyAppZoom(appZoomRef.current);
+    }
+    return () => {
+      appZoomMountedRef.current = false;
+    };
+  }, [appZoomSupported, applyAppZoom]);
+
+  // Listen for macOS View menu zoom clicks
+  useEffect(() => {
+    if (!appZoomSupported || typeof tauriBridge.onAppZoomAction !== 'function') return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void tauriBridge
+      .onAppZoomAction((action) => {
+        if (!active) return;
+        if (action === 'in') {
+          zoomAppIn();
+        } else if (action === 'out') {
+          zoomAppOut();
+        } else if (action === 'reset') {
+          resetAppZoom();
+        }
+      })
+      .then((fn) => {
+        if (!active) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [appZoomSupported, zoomAppIn, zoomAppOut, resetAppZoom]);
 
   const openSettingsModal = useCallback((tab: 'pairing' | 'push' | 'preferences' = 'pairing') => {
     setSettingsInitialTab(tab);
@@ -2230,6 +2390,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [syncHostEpochIfChanged, readActiveHostId, persistProjectsSnapshot],
   );
 
+  // After a remote machine is added, renamed, removed, updated or tested: show its new state,
+  // projects and terminals at once. The remote list is reset so a renamed or removed machine's
+  // last snapshot is not kept under its old name.
+  const refreshMachines = useCallback(async () => {
+    await Promise.all([refreshRemote({ reset: true }), refreshTerminals()]);
+  }, [refreshRemote, refreshTerminals]);
+
   const refreshSetup = useCallback(async (): Promise<SetupStatusPayload | null> => {
     const { hostId: reqHostId, epoch: reqEpoch } = syncHostEpochIfChanged();
     try {
@@ -2831,9 +2998,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifiedBlockedIds.current = currentIds;
   }, [mergedState.pms, mergedState.tasks, lang]);
 
-  // Global keyboard shortcuts (Cmd+B sidebar, Cmd+K search, Cmd+\ right panel, Cmd+Shift+[ / ] tabs, Cmd+Shift+N quick agent)
+  // Global keyboard shortcuts (Cmd+=/+/-/0 app zoom, Cmd+B sidebar, Cmd+K search, Cmd+\ right panel, Cmd+Shift+[ / ] tabs, Cmd+Shift+N quick agent)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (appZoomSupported) {
+        const zoomAction = matchAppZoomShortcut(e);
+        if (zoomAction) {
+          e.preventDefault();
+          if (zoomAction === 'in') {
+            zoomAppIn();
+          } else if (zoomAction === 'out') {
+            zoomAppOut();
+          } else {
+            resetAppZoom();
+          }
+          return;
+        }
+      }
       const meta = e.metaKey || e.ctrlKey;
       if (meta && e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
@@ -2889,6 +3070,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    appZoomSupported,
+    zoomAppIn,
+    zoomAppOut,
+    resetAppZoom,
     toggleSidebar,
     openQuickWorkspace,
     openWorkbenchTool,
@@ -2925,6 +3110,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLang,
       theme,
       setTheme,
+      appZoom,
+      appZoomSupported,
+      setAppZoom,
+      zoomAppIn,
+      zoomAppOut,
+      resetAppZoom,
       adaptiveLayout,
       sidebarCollapsed,
       setSidebarCollapsed,
@@ -2940,6 +3131,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       activePage,
       boardViewMode,
       setBoardViewMode,
+      projectGroupMode,
+      setProjectGroupMode,
+      collapsedMachineGroups,
+      toggleMachineGroupCollapsed,
       boardScopePm,
       activeProjectKey,
       activePm,
@@ -3014,6 +3209,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshAll,
       refreshRemote,
       refreshTerminals,
+      refreshMachines,
       refreshSetup,
       runSetup,
       patchPmRecord,
@@ -3041,6 +3237,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLang,
       theme,
       setTheme,
+      appZoom,
+      appZoomSupported,
+      setAppZoom,
+      zoomAppIn,
+      zoomAppOut,
+      resetAppZoom,
       adaptiveLayout,
       sidebarCollapsed,
       setSidebarCollapsed,
@@ -3056,6 +3258,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       activePage,
       boardViewMode,
       setBoardViewMode,
+      projectGroupMode,
+      setProjectGroupMode,
+      collapsedMachineGroups,
+      toggleMachineGroupCollapsed,
       boardScopePm,
       activeProjectKey,
       activePm,
@@ -3121,6 +3327,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       refreshAll,
       refreshRemote,
       refreshTerminals,
+      refreshMachines,
       refreshSetup,
       runSetup,
       patchPmRecord,

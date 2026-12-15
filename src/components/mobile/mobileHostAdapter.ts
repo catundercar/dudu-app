@@ -338,6 +338,10 @@ export interface ExtendedMobileBridge {
   setActiveHostId?: (hostId: string | null) => Promise<unknown> | unknown;
   updateRemoteHost?: (hostId: string, patch: UpdateRemoteHostPatch) => Promise<unknown> | unknown;
   removeRemoteHost?: (hostId: string) => Promise<unknown> | unknown;
+  revokeRemoteHostToken?: (
+    hostOrId: string,
+    timeoutMs?: number,
+  ) => Promise<{ remoteRevoked: boolean; reason: string } | void>;
   uploadBrowserFile?: (
     file: File,
     opts?: UploadBrowserFileOptions,
@@ -1064,11 +1068,27 @@ export const mobileHostAdapter = {
     return updated;
   },
 
-  async removeRemoteHost(hostId: string): Promise<void> {
+  async removeRemoteHost(
+    hostId: string,
+  ): Promise<{ remoteRevoked: boolean; reason: string }> {
     const bridge = getExtendedBridge();
+    let revokeResult: { remoteRevoked: boolean; reason: string } = {
+      remoteRevoked: false,
+      reason: 'no_token',
+    };
+    if (typeof bridge.revokeRemoteHostToken === 'function') {
+      try {
+        const res = await bridge.revokeRemoteHostToken(hostId);
+        if (res && typeof res === 'object' && 'remoteRevoked' in res) {
+          revokeResult = res;
+        }
+      } catch {
+        revokeResult = { remoteRevoked: false, reason: 'offline' };
+      }
+    }
     if (typeof bridge.removeRemoteHost === 'function') {
       await bridge.removeRemoteHost(hostId);
-      return;
+      return revokeResult;
     }
     const remaining = readFallbackHosts().filter((h) => h.id !== hostId);
     writeFallbackHosts(remaining);
@@ -1078,6 +1098,7 @@ export const mobileHostAdapter = {
       writeStorageItem(ACTIVE_HOST_STORAGE_KEY, nextId);
       emitLocalConnectionStatus(nextId ? 'reconnecting' : 'unpaired', { hostId: nextId });
     }
+    return revokeResult;
   },
 
   async uploadBrowserFile(

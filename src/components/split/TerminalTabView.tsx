@@ -17,6 +17,7 @@ import tauriBridge from '../../bridge/tauri';
 import type { HcTerminal, WorkbenchPtyConnection } from '../../bridge/types';
 import {
   extractWorkbenchShells,
+  matchAppZoomShortcut,
   projectFolders,
   shortPath,
   type SideTab,
@@ -388,6 +389,12 @@ function NativePtyViewport({
             ev.preventDefault();
             ev.stopPropagation();
             term?.clear();
+            return false;
+          }
+
+          // Allow desktop app zoom shortcuts (Cmd+=/+/-/0) on macOS to bubble to the window handler
+          // without xterm swallowing them; Ctrl+- on macOS and all Ctrl keys on Win/Linux stay with PTY.
+          if (isMac && matchAppZoomShortcut(ev, true) !== null) {
             return false;
           }
 

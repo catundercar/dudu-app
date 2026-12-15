@@ -513,22 +513,11 @@ USAGE:\n  \
         let store = GatewayStore::from_env();
         let cfg = store.load_config();
         let addrs = discover_network_addresses(cfg.port);
-        let has_custom_url = custom_url
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .is_some();
-        let base_url = custom_url
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| preferred_pair_base_url(&cfg, &addrs));
-        let alt_url = if has_custom_url {
-            None
-        } else {
-            dudu_app_lib::gateway::config::fallback_pair_base_url(&cfg, &addrs, &base_url)
-        };
+        let (base_url, alt_url) = dudu_app_lib::gateway::config::resolve_pair_urls(
+            &cfg,
+            &addrs,
+            custom_url.as_deref(),
+        )?;
         let host_name = custom_name
             .as_deref()
             .map(str::trim)

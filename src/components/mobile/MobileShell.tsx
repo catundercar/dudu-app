@@ -699,13 +699,13 @@ export function MobileShell({ initialScreen, initialQuickId }: MobileShellProps 
       if (wasActive) {
         epoch = clearHostScopedMobileState();
       }
-      await mobileHostAdapter.removeRemoteHost(hostId);
-      if (epoch !== hostEpochRef.current) return;
+      const revokeResult = await mobileHostAdapter.removeRemoteHost(hostId);
+      if (epoch !== hostEpochRef.current) return revokeResult;
       const { loadedHosts } = await reloadHostsAndStatus();
-      if (epoch !== hostEpochRef.current) return;
+      if (epoch !== hostEpochRef.current) return revokeResult;
       if (loadedHosts.length === 0) {
         setScreen('pair');
-        return;
+        return revokeResult;
       }
       if (wasActive) {
         setScreen((prev) => (prev === 'pair' ? 'pair' : 'home'));
@@ -714,9 +714,10 @@ export function MobileShell({ initialScreen, initialQuickId }: MobileShellProps 
           refreshRemote({ reset: true }),
           syncTokenAnalytics(null, true),
         ]);
-        if (epoch !== hostEpochRef.current) return;
+        if (epoch !== hostEpochRef.current) return revokeResult;
         await reloadHostsAndStatus();
       }
+      return revokeResult;
     },
     [
       activeHostId,

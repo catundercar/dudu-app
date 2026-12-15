@@ -19,8 +19,10 @@ export * from './slashCommands';
 export * from './pmUnread';
 export * from './workbenchAnnotation';
 export * from './browserZoom';
+export * from './appZoom';
 export * from './adaptiveLayout';
 export * from './ipadSidebarGestures';
+export * from './terminalRefs';
 export {
   charEmWidth,
   clampTooltipRect,

@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { clampAppZoom, type AppZoomAction } from '../domain/appZoom';
 import { normalizeGatewayStatusPayload } from './gatewayStatus';
 import {
   addOrUpdateRemoteHost,
@@ -10,6 +11,9 @@ import {
   getActiveHostEpoch,
   getActiveHostId,
   getActiveRemoteHost,
+  remoteHcMachineCall,
+  remoteHcMachineList,
+  remoteHcMachineTest,
   getConnectionStatus,
   getWebGatewayOriginFallback,
   isAndroidPlatform,
@@ -61,11 +65,14 @@ import {
   remoteWorkbenchListSessions,
   remoteWorkbenchSaveAnnotationImage,
   removeRemoteHost,
+  revokeRemoteHostToken,
   setActiveHostId,
+  unpairAndRemoveRemoteHost,
   updateRemoteHost,
   validateAndNormalizeGatewayUrl,
   type GatewayUrlValidationErrorCode,
   type GatewayUrlValidationResult,
+  type RemoteHostRevokeResult,
   type UpdateRemoteHostPatch,
   type UploadBrowserFileOptions,
 } from './remote';
@@ -119,11 +126,15 @@ import type {
   WorkbenchNativeSyncArgs,
   WorkbenchNativeSyncResult,
   WorkbenchPtyConnection,
+  HcMachineAddInput,
+  HcMachineOutcome,
+  HcMachineTestResult,
 } from './types';
 
 export type {
   GatewayUrlValidationErrorCode,
   GatewayUrlValidationResult,
+  RemoteHostRevokeResult,
   UpdateRemoteHostPatch,
   UploadBrowserFileOptions,
 } from './remote';
@@ -148,7 +159,9 @@ export {
   pairWithGateway,
   parseDuduDeepLink,
   removeRemoteHost,
+  revokeRemoteHostToken,
   setActiveHostId,
+  unpairAndRemoveRemoteHost,
   updateRemoteHost,
   validateAndNormalizeGatewayUrl,
 };
@@ -172,6 +185,8 @@ export interface OpenExternalTerminalOptions {
   terminal?: string | null;
   cwd?: string | null;
   appName?: string | null;
+  /** Run `hc machine login <name>` instead: the machine asks for a password or code. */
+  machineLogin?: string | null;
 }
 
 export interface PmExecOptions {
@@ -218,6 +233,41 @@ export function isTauri(): boolean {
   }
   const win = window as unknown as Record<string, unknown>;
   return Boolean(win.__TAURI_INTERNALS__ || win.__TAURI__);
+}
+
+/**
+ * Returns true when native desktop webview zoom is supported (Tauri desktop only;
+ * mobile WebViews and standalone browsers degrade safely to platform/browser zoom).
+ */
+export function isDesktopAppZoomSupported(): boolean {
+  return tauriBridge.isTauri() && !tauriBridge.isIosOrMobilePlatform();
+}
+
+/**
+ * Sets the native desktop main WebView zoom factor via Tauri `WebviewWindow::set_zoom`.
+ * Applies to the local desktop window regardless of local vs remote host mode.
+ * Safely degrades to a no-op on mobile and standalone browsers.
+ */
+export async function appSetZoom(zoom: number): Promise<number> {
+  const clamped = clampAppZoom(zoom);
+  if (!tauriBridge.isDesktopAppZoomSupported()) {
+    return clamped;
+  }
+  return invoke<number>('app_set_zoom', { zoom: clamped });
+}
+
+export async function onAppZoomAction(
+  handler: (action: AppZoomAction) => void,
+): Promise<UnlistenFn> {
+  if (!tauriBridge.isDesktopAppZoomSupported()) {
+    return NOOP_UNLISTEN;
+  }
+  return listen<string>('app://zoom-action', (event) => {
+    const action = event.payload;
+    if (action === 'in' || action === 'out' || action === 'reset') {
+      handler(action);
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -912,7 +962,66 @@ export async function openExternalTerminal(
     terminal: resolved.terminal ?? null,
     cwd: resolved.cwd ?? null,
     appName: resolved.appName ?? null,
+    machineLogin: resolved.machineLogin ?? null,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Remote machines (`hc machine …`). On a paired client these go to the host's gateway, which
+// lets only its owner add, rename, remove or update one.
+// ---------------------------------------------------------------------------
+
+const NOT_DESKTOP: HcMachineOutcome<never> = {
+  ok: false,
+  error: { kind: 'hc_missing', message: 'Remote machines are managed in the desktop app' },
+};
+
+export async function hcMachineList(): Promise<HcMachineOutcome> {
+  if (isRemoteModeActive()) return remoteHcMachineList();
+  if (!isTauri()) return NOT_DESKTOP;
+  return invoke<HcMachineOutcome>('hc_machine_list');
+}
+
+export async function hcMachineAdd(input: HcMachineAddInput): Promise<HcMachineOutcome> {
+  if (isRemoteModeActive()) return remoteHcMachineCall('add', { ...input });
+  if (!isTauri()) return NOT_DESKTOP;
+  return invoke<HcMachineOutcome>('hc_machine_add', { input });
+}
+
+export async function hcMachineRename(machine: string, newName: string): Promise<HcMachineOutcome> {
+  if (isRemoteModeActive()) return remoteHcMachineCall('rename', { machine, newName });
+  if (!isTauri()) return NOT_DESKTOP;
+  return invoke<HcMachineOutcome>('hc_machine_rename', { machine, newName });
+}
+
+export async function hcMachineRemove(machine: string): Promise<HcMachineOutcome> {
+  if (isRemoteModeActive()) return remoteHcMachineCall('remove', { machine });
+  if (!isTauri()) return NOT_DESKTOP;
+  return invoke<HcMachineOutcome>('hc_machine_remove', { machine });
+}
+
+export async function hcMachineUpdate(machine: string): Promise<HcMachineOutcome> {
+  if (isRemoteModeActive()) return remoteHcMachineCall('update', { machine });
+  if (!isTauri()) return NOT_DESKTOP;
+  return invoke<HcMachineOutcome>('hc_machine_update', { machine });
+}
+
+export async function hcMachineTest(machine: string): Promise<HcMachineTestResult> {
+  if (isRemoteModeActive()) return remoteHcMachineTest(machine);
+  if (!isTauri()) {
+    return {
+      machine,
+      state: null,
+      why: null,
+      version: null,
+      reachable: false,
+      latencyMs: null,
+      git: null,
+      pmlib: null,
+      error: NOT_DESKTOP.error ?? null,
+    };
+  }
+  return invoke<HcMachineTestResult>('hc_machine_test', { machine });
 }
 
 // ---------------------------------------------------------------------------
@@ -1117,7 +1226,7 @@ let fallbackGatewayState: GatewayStatusPayload = {
   devices: [],
   pushConfig: {
     enabled: false,
-    quietWhenFocusedSecs: 30,
+    quietWhenFocusedSecs: 60,
     notifyBlocked: true,
     notifyPmDialog: true,
     notifyPmReply: false,
@@ -1763,6 +1872,9 @@ export async function onWorkbenchEvent(
 
 export const tauriBridge = {
   isTauri,
+  isDesktopAppZoomSupported,
+  appSetZoom,
+  onAppZoomAction,
   isAndroidPlatform,
   isIosOrMobilePlatform,
   defaultDeviceName,
@@ -1798,6 +1910,12 @@ export const tauriBridge = {
   hcAttachRemoteSpace,
   pmRemoteStates,
   openExternalTerminal,
+  hcMachineList,
+  hcMachineAdd,
+  hcMachineRename,
+  hcMachineRemove,
+  hcMachineUpdate,
+  hcMachineTest,
   pickFolder,
   pickFiles,
   saveClipboardImage,
@@ -1861,6 +1979,8 @@ export const tauriBridge = {
   addOrUpdateRemoteHost,
   updateRemoteHost,
   removeRemoteHost,
+  revokeRemoteHostToken,
+  unpairAndRemoveRemoteHost,
   getConnectionStatus,
   onConnectionStatusChange,
 } as const;

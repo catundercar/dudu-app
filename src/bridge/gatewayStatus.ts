@@ -9,9 +9,9 @@ import type {
 
 type AnyRecord = Record<string, unknown>;
 
-const DEFAULT_PUSH_CONFIG: PushConfig = {
+export const DEFAULT_PUSH_CONFIG: PushConfig = {
   enabled: false,
-  quietWhenFocusedSecs: 30,
+  quietWhenFocusedSecs: 60,
   notifyBlocked: true,
   notifyPmDialog: true,
   notifyPmReply: false,

@@ -19,12 +19,15 @@ import {
   formatMachineTag,
   formatTaskNumber,
   groupProjectRows,
+  groupProjectRowsByMachine,
+  hasRemoteProjectMachines,
   type LiveStatus,
   machineClockOffsetMs,
   normalizeSessionKind,
   pmContextLevel,
   pmContextTip,
   projectDisplayName,
+  projectRowGroup,
   quickProjectSlugForPm,
   quickSessionForTerminal,
   quickSessionsForProject,
@@ -46,7 +49,7 @@ import {
   type ThemeName,
 } from '../../domain';
 import { useApp } from '../../state/AppContext';
-import { Archive, BarChart3, Copy, Folder, LayoutDashboard, MessageCircle, Pencil, RotateCcw, Settings, Trash2 } from 'lucide-react';
+import { Archive, BarChart3, CircleDot, Copy, Folder, Laptop, LayoutDashboard, MessageCircle, Pencil, RotateCcw, Server, Settings, Trash2 } from 'lucide-react';
 import { copyMenuText } from '../../domain/clipboard';
 import { NoWorkspaceIcon } from '../quick/NoWorkspaceIcon';
 import { DuduLogo, useContextMenu } from '../ui';
@@ -124,6 +127,58 @@ export const SIDEBAR_CSS = `
   letter-spacing: 0.02em;
   color: var(--dim);
   user-select: none;
+}
+
+.dudu-pm-group-switch {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px;
+  gap: 1px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.dudu-pm-group-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  color: var(--dim);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.dudu-pm-group-switch-btn[aria-checked="true"] {
+  background-color: var(--selected);
+  color: var(--foreground);
+}
+
+.dudu-pm-group-switch-btn:focus-visible,
+.dudu-pm-machine-header:focus-visible {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1.5px;
+}
+
+.dudu-pm-machine-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--dim);
+  text-align: left;
+  user-select: none;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .dudu-pm-attention-pill {
@@ -257,6 +312,15 @@ export const SIDEBAR_CSS = `
     background-color: var(--hover);
   }
 
+  .dudu-pm-group-switch-btn:hover:not([aria-checked="true"]) {
+    color: var(--foreground);
+  }
+
+  .dudu-pm-machine-header:hover {
+    background-color: var(--hover);
+    color: var(--foreground);
+  }
+
   .dudu-pm-attention-pill:hover {
     background-color: color-mix(in srgb, var(--ansi1) 24%, transparent);
   }
@@ -366,6 +430,7 @@ export const SIDEBAR_CSS = `
 .dudu-touch-adaptive .dudu-sidebar-btn:active:not(:disabled),
 .dudu-touch-adaptive .dudu-nav-row:active,
 .dudu-touch-adaptive .dudu-pm-row:active,
+.dudu-touch-adaptive .dudu-pm-machine-header:active,
 .dudu-touch-adaptive .dudu-agent-row[role="button"]:active,
 .dudu-touch-adaptive .dudu-footer-pill:active,
 .dudu-touch-adaptive .dudu-theme-option:active {
@@ -1128,6 +1193,10 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
     setSidebarWidth,
     resetSidebarWidth,
     activePage,
+    projectGroupMode,
+    setProjectGroupMode,
+    collapsedMachineGroups,
+    toggleMachineGroupCollapsed,
     boardScopePm,
     activePm,
     unreadPmProjects,
@@ -1403,17 +1472,36 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
     () => Array.from(new Set(activeRows.map((r) => r.machine).filter(Boolean))),
     [activeRows],
   );
+  const showGroupModeToggle = useMemo(
+    () => hasRemoteProjectMachines(activeRows, machines),
+    [activeRows, machines],
+  );
+  const effectiveProjectGroupMode = showGroupModeToggle ? projectGroupMode : 'status';
+  const projectMachineGroups = useMemo(
+    () =>
+      effectiveProjectGroupMode === 'machine'
+        ? groupProjectRowsByMachine(activeRows, { machines, lang })
+        : [],
+    [effectiveProjectGroupMode, activeRows, machines, lang],
+  );
+  const collapsedMachineSet = useMemo(
+    () => new Set(collapsedMachineGroups),
+    [collapsedMachineGroups],
+  );
   const onlyInactiveProjects =
     projectGroups.attention.length === 0 && projectGroups.online.length === 0;
   const showInactiveGroup =
     inactiveOpenPref !== null ? inactiveOpenPref : onlyInactiveProjects;
   const railRows = useMemo(
-    () => [
-      ...projectGroups.attention,
-      ...projectGroups.online,
-      ...projectGroups.inactive,
-    ],
-    [projectGroups],
+    () =>
+      effectiveProjectGroupMode === 'machine'
+        ? projectMachineGroups.flatMap((g) => g.rows)
+        : [
+            ...projectGroups.attention,
+            ...projectGroups.online,
+            ...projectGroups.inactive,
+          ],
+    [effectiveProjectGroupMode, projectMachineGroups, projectGroups],
   );
 
   // Track status transitions for accurate relative `age` timestamps
@@ -2579,14 +2667,14 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
           paddingBottom: 8,
         }}
       >
-        {/* 3. PM Project List (Deterministic Stable Order + Semantic Status Groups) */}
+        {/* 3. PM Project List (Deterministic Stable Order + Status / Machine Groups) */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 6,
             height: 26,
-            padding: '4px 18px 0',
+            padding: '4px 12px 0 18px',
             fontSize: 11,
             fontWeight: 600,
             letterSpacing: '0.02em',
@@ -2605,6 +2693,39 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
             >
               !
             </span>
+          )}
+          {showGroupModeToggle && (
+            <div
+              role="radiogroup"
+              aria-label={t(lang, 'projectGroupModeLabel')}
+              data-testid="sidebar-project-group-mode-toggle"
+              className="dudu-pm-group-switch"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={effectiveProjectGroupMode === 'status'}
+                data-testid="sidebar-group-mode-status"
+                className="dudu-pm-group-switch-btn"
+                title={t(lang, 'projectGroupByStatusTip')}
+                aria-label={t(lang, 'projectGroupByStatusTip')}
+                onClick={() => setProjectGroupMode('status')}
+              >
+                <CircleDot size={11.5} />
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={effectiveProjectGroupMode === 'machine'}
+                data-testid="sidebar-group-mode-machine"
+                className="dudu-pm-group-switch-btn"
+                title={t(lang, 'projectGroupByMachineTip')}
+                aria-label={t(lang, 'projectGroupByMachineTip')}
+                onClick={() => setProjectGroupMode('machine')}
+              >
+                <Server size={11.5} />
+              </button>
+            </div>
           )}
         </div>
 
@@ -2639,7 +2760,11 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
           )}
 
           {(() => {
-            const renderPmRow = (row: SidebarPmRow, mutedRow = false) => {
+            const renderPmRow = (
+              row: SidebarPmRow,
+              mutedRow = false,
+              opts?: { hideMachineTag?: boolean },
+            ) => {
               const selected = isRowSelected(row);
               const archivable = Boolean(!row.machine && !row.unregistered && row.pm);
               const renameable = Boolean(!row.unregistered && row.pm);
@@ -2718,7 +2843,7 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
                     {row.label}
                   </span>
 
-                  {hostTag.label && (
+                  {!opts?.hideMachineTag && hostTag.label && (
                     <span
                       className="font-mono"
                       data-testid={`sidebar-machine-tag-${row.key}`}
@@ -2960,6 +3085,88 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
                 </React.Fragment>
               );
             };
+
+            if (effectiveProjectGroupMode === 'machine') {
+              return (
+                <>
+                  {projectMachineGroups.map((group) => {
+                    const groupSlug = group.isLocal ? 'local' : group.key;
+                    const isCollapsed = collapsedMachineSet.has(group.key);
+                    return (
+                      <div
+                        key={group.key}
+                        data-testid={`sidebar-project-machine-group-${groupSlug}`}
+                        data-machine-group={group.key}
+                        style={{ display: 'flex', flexDirection: 'column', gap: 1, marginBottom: 4 }}
+                      >
+                        <button
+                          type="button"
+                          className="dudu-pm-machine-header"
+                          data-testid={`sidebar-machine-group-toggle-${groupSlug}`}
+                          aria-expanded={!isCollapsed}
+                          title={group.fullLabel}
+                          onClick={() => toggleMachineGroupCollapsed(group.key)}
+                        >
+                          <ChevronIcon open={!isCollapsed} size={11} />
+                          {group.isLocal ? (
+                            <Laptop size={11} style={{ flexShrink: 0, opacity: 0.85 }} />
+                          ) : (
+                            <Server size={11} style={{ flexShrink: 0, opacity: 0.85 }} />
+                          )}
+                          <span
+                            className={group.isLocal ? undefined : 'font-mono'}
+                            style={{
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              minWidth: 0,
+                            }}
+                          >
+                            {group.label}
+                          </span>
+                          <span className="tabular-nums" style={{ flexShrink: 0, opacity: 0.85 }}>
+                            {group.rows.length}
+                          </span>
+                          {isCollapsed && group.attentionCount > 0 && (
+                            <span
+                              className="tabular-nums"
+                              data-testid={`sidebar-machine-group-attention-${groupSlug}`}
+                              style={{
+                                marginLeft: 'auto',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                color: 'var(--ansi1)',
+                                fontSize: 10.5,
+                                fontWeight: 600,
+                                flexShrink: 0,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: 5,
+                                  height: 5,
+                                  borderRadius: 'var(--radius-pill)',
+                                  backgroundColor: 'var(--ansi1)',
+                                  flexShrink: 0,
+                                }}
+                              />
+                              {group.attentionCount}
+                            </span>
+                          )}
+                        </button>
+                        {!isCollapsed &&
+                          group.rows.map((row) =>
+                            renderPmRow(row, projectRowGroup(row) === 'inactive', {
+                              hideMachineTag: true,
+                            }),
+                          )}
+                      </div>
+                    );
+                  })}
+                </>
+              );
+            }
 
             return (
               <>

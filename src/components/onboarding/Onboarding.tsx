@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Check } from 'lucide-react';
 import { ONBOARDING_STEPS, phoneAddress, phoneReachable, type OnboardingVariant } from '../../domain/onboarding';
+import tauriBridge from '../../bridge/tauri';
 import { useApp } from '../../state/AppContext';
 import { DuduLogo } from '../ui';
 import styles from './Onboarding.module.css';
@@ -112,7 +113,7 @@ function ShellA({ f }: { f: OnboardingFlow }) {
   const { L } = f;
   return (
     <div className={styles.A} data-testid="onboarding-shell-a">
-      <div className={styles.aTop}>
+      <div className={cx(styles.aTop, 'titlebar-drag')} data-tauri-drag-region="" data-testid="onboarding-drag-a">
         <div className={cx(styles.brand, styles.aBrand)}>
           <DuduLogo size={18} />
           <span>dudu</span>
@@ -157,11 +158,16 @@ function ShellA({ f }: { f: OnboardingFlow }) {
   );
 }
 
-function ShellB({ f }: { f: OnboardingFlow }) {
+function ShellB({ f, mac }: { f: OnboardingFlow; mac: boolean }) {
   const { L } = f;
   return (
     <div className={styles.B} data-testid="onboarding-shell-b">
       <aside className={styles.rail}>
+        {/* macOS: the overlay covers the window's own title bar. The rail's empty top, beside the
+            traffic lights, moves the window instead; the main column and preview keep their clicks. */}
+        {mac ? (
+          <div className={styles.dragStrip} data-tauri-drag-region="" data-testid="onboarding-drag-b" aria-hidden="true" />
+        ) : null}
         <div className={cx(styles.brand, styles.railBrand)}>
           <DuduLogo size={18} />
           <span className={styles.railText}>dudu</span>
@@ -215,8 +221,18 @@ function ShellB({ f }: { f: OnboardingFlow }) {
   );
 }
 
+/** macOS draws the traffic lights over the window's top-left corner (overlay title bar). */
+function hostIsMac(platform: string | undefined): boolean {
+  if (tauriBridge.isIosOrMobilePlatform()) return false;
+  const plat = String(platform ?? '').toLowerCase();
+  if (plat === 'macos' || plat === 'darwin') return true;
+  if (plat && plat !== 'browser') return false;
+  return typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent || '');
+}
+
 function OnboardingFlowView({ variant }: { variant: OnboardingVariant }) {
   const f = useOnboardingFlow(variant);
+  const mac = hostIsMac(f.bootstrap?.platform);
   return (
     <div
       className={styles.root}
@@ -225,8 +241,9 @@ function OnboardingFlowView({ variant }: { variant: OnboardingVariant }) {
       aria-label={f.L('windowTitle')}
       data-testid="onboarding"
       data-variant={variant}
+      data-mac={mac ? '' : undefined}
     >
-      {variant === 'first-run' ? <ShellA f={f} /> : <ShellB f={f} />}
+      {variant === 'first-run' ? <ShellA f={f} /> : <ShellB f={f} mac={mac} />}
       {f.toast ? (
         <div className={styles.toast} role="status" data-testid="onboarding-toast">
           {f.toast}

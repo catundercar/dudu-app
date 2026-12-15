@@ -2100,6 +2100,7 @@ pub async fn open_external_terminal(
     terminal: Option<String>,
     cwd: Option<String>,
     app_name: Option<String>,
+    machine_login: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let env = state.core.get_env().await;
@@ -2114,19 +2115,26 @@ pub async fn open_external_terminal(
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let clean_cwd = cwd.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let clean_login = machine_login.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if let Some(m) = clean_login {
+        check_hc_word("machine", m).map_err(|e| e.message)?;
+    }
+    // What hc runs in the new terminal: log a remote machine in again (it asks for a password or
+    // code, so it needs a person at a terminal), or attach to a terminal.
+    let hc_tail: Option<Vec<&str>> = match (clean_login, clean_term) {
+        (Some(m), _) => Some(vec!["machine", "login", m]),
+        (None, Some(t)) => Some(vec!["attach", t]),
+        (None, None) => None,
+    };
+    let hc_line = hc_tail.as_ref().map(|tail| {
+        let mut parts = vec![posix_single_quote(&hc_bin)];
+        parts.extend(tail.iter().map(|a| posix_single_quote(a)));
+        parts.join(" ")
+    });
 
-    let shell_cmd = match (clean_term, clean_cwd) {
-        (Some(t), Some(dir)) => format!(
-            "cd {} 2>/dev/null; exec {} attach {}",
-            posix_single_quote(dir),
-            posix_single_quote(&hc_bin),
-            posix_single_quote(t)
-        ),
-        (Some(t), None) => format!(
-            "exec {} attach {}",
-            posix_single_quote(&hc_bin),
-            posix_single_quote(t)
-        ),
+    let shell_cmd = match (hc_line.as_deref(), clean_cwd) {
+        (Some(line), Some(dir)) => format!("cd {} 2>/dev/null; exec {}", posix_single_quote(dir), line),
+        (Some(line), None) => format!("exec {}", line),
         (None, Some(dir)) => format!("cd {} && exec \"${{SHELL:-/bin/zsh}}\" -l", posix_single_quote(dir)),
         (None, None) => "exec \"${SHELL:-/bin/zsh}\" -l".to_string(),
     };
@@ -2142,7 +2150,7 @@ pub async fn open_external_terminal(
             if let Some(dir) = clean_cwd {
                 cmd.arg(format!("--working-directory={}", dir));
             }
-            if clean_term.is_some() {
+            if hc_line.is_some() {
                 cmd.args(["-e", "/bin/zsh", "-lic", &shell_cmd]);
             }
             let status = cmd
@@ -2197,15 +2205,15 @@ pub async fn open_external_terminal(
 
     #[cfg(target_os = "windows")]
     {
-        let _ = (app_name, shell_cmd);
+        let _ = (app_name, shell_cmd, hc_line);
         let dir_opt = clean_cwd.map(|d| crate::shell_env::expand_tilde(d, &env.home_dir));
         if let Some(wt_bin) = crate::shell_env::find_executable_in_path("wt", &env.path) {
             let mut cmd = Command::new(wt_bin);
             if let Some(ref dir) = dir_opt {
                 cmd.arg("-d").arg(dir);
             }
-            if let Some(t) = clean_term {
-                cmd.args([hc_bin.as_str(), "attach", t]);
+            if let Some(ref tail) = hc_tail {
+                cmd.arg(hc_bin.as_str()).args(tail);
             }
             cmd.env("PATH", &env.path);
             if cmd.spawn().is_ok() {
@@ -2221,10 +2229,12 @@ pub async fn open_external_terminal(
             ps_cmd.current_dir(dir);
         }
         ps_cmd.arg("-NoExit");
-        if let Some(t) = clean_term {
-            let escaped_hc = hc_bin.replace('\'', "''");
-            let escaped_t = t.replace('\'', "''");
-            ps_cmd.args(["-Command", &format!("& '{}' attach '{}'", escaped_hc, escaped_t)]);
+        if let Some(ref tail) = hc_tail {
+            let quoted: Vec<String> = std::iter::once(hc_bin.as_str())
+                .chain(tail.iter().copied())
+                .map(|a| format!("'{}'", a.replace('\'', "''")))
+                .collect();
+            ps_cmd.args(["-Command", &format!("& {}", quoted.join(" "))]);
         }
         ps_cmd.env("PATH", &env.path);
         if ps_cmd.spawn().is_ok() {
@@ -2235,8 +2245,8 @@ pub async fn open_external_terminal(
         if let Some(ref dir) = dir_opt {
             cmd_exe.current_dir(dir);
         }
-        if let Some(t) = clean_term {
-            cmd_exe.args(["/K", hc_bin.as_str(), "attach", t]);
+        if let Some(ref tail) = hc_tail {
+            cmd_exe.args(["/K", hc_bin.as_str()]).args(tail);
         } else {
             cmd_exe.arg("/K");
         }
@@ -2249,14 +2259,520 @@ pub async fn open_external_terminal(
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        let _ = (app_name, shell_cmd);
+        let _ = (app_name, shell_cmd, hc_tail);
         Err("open_external_terminal is currently supported on macOS and Windows".to_string())
     }
+}
+
+// ---------------------------------------------------------------------------
+// Remote machines: `hc machine ls/add/rename/rm/update --json` and a reachability test
+// ---------------------------------------------------------------------------
+
+/// Adding a machine may copy hc there (`--install`); updating always does.
+const HC_MACHINE_INSTALL_TIMEOUT_SECS: u64 = 240;
+const HC_MACHINE_QUICK_TIMEOUT_SECS: u64 = 20;
+const HC_MACHINE_TEST_TIMEOUT_SECS: u64 = 20;
+
+/// hc's own error for a machine command (`{"error":{"kind","message","hint"}}`), or one dudu
+/// makes when hc could not run (`hc_missing`, `timeout`, `invalid_params`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HcMachineError {
+    pub kind: String,
+    pub message: String,
+    #[serde(default)]
+    pub hint: String,
+}
+
+impl HcMachineError {
+    fn new(kind: &str, message: impl Into<String>) -> Self {
+        Self { kind: kind.to_string(), message: message.into(), hint: String::new() }
+    }
+}
+
+/// What a machine command did: `result` is hc's JSON on success.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HcMachineOutcome {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<HcMachineError>,
+}
+
+impl HcMachineOutcome {
+    fn ok(result: Value) -> Self {
+        Self { ok: true, result: Some(result), error: None }
+    }
+    fn err(error: HcMachineError) -> Self {
+        Self { ok: false, result: None, error: Some(error) }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HcMachineAddInput {
+    /// How ssh reaches it (`vps`, `user@host`, `user@host:2222`, a Host from ~/.ssh/config).
+    #[serde(default)]
+    pub target: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Copy hc there without asking when it has none or one too old.
+    #[serde(default = "default_true")]
+    pub install: bool,
+    #[serde(default)]
+    pub temporary: bool,
+    /// Reach it with this command instead of ssh (needs a name).
+    #[serde(default)]
+    pub via: Option<String>,
+    #[serde(default)]
+    pub session: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn clean_opt(v: &Option<String>) -> Option<String> {
+    v.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+/// A machine name, target or session goes to hc as a positional argument or an option value:
+/// one starting with `-` would be read as an option (and a target like `-oProxyCommand=…`
+/// would reach ssh), so it is refused.
+fn check_hc_word(what: &str, value: &str) -> Result<(), HcMachineError> {
+    if value.is_empty() {
+        return Err(HcMachineError::new("invalid_params", format!("{what} is empty")));
+    }
+    if value.starts_with('-') {
+        return Err(HcMachineError::new("invalid_params", format!("{what} cannot start with '-'")));
+    }
+    if value.chars().any(|c| c.is_control()) {
+        return Err(HcMachineError::new("invalid_params", format!("{what} has control characters")));
+    }
+    Ok(())
+}
+
+pub fn build_hc_machine_add_args(input: &HcMachineAddInput) -> Result<Vec<String>, HcMachineError> {
+    let target = input.target.trim();
+    let name = clean_opt(&input.name);
+    let via = clean_opt(&input.via);
+    let session = clean_opt(&input.session);
+    let mut args = vec!["machine".to_string(), "add".to_string()];
+    if let Some(ref via) = via {
+        if name.is_none() {
+            return Err(HcMachineError::new("invalid_params", "--via needs a name"));
+        }
+        if via.chars().any(|c| c == '\n' || c == '\r' || c == '\0') {
+            return Err(HcMachineError::new("invalid_params", "--via must be one line"));
+        }
+        args.push("--via".to_string());
+        args.push(via.clone());
+    }
+    if let Some(ref name) = name {
+        check_hc_word("name", name)?;
+        args.push("--name".to_string());
+        args.push(name.clone());
+    }
+    if let Some(ref session) = session {
+        check_hc_word("session", session)?;
+        args.push("--session".to_string());
+        args.push(session.clone());
+    }
+    if input.install {
+        args.push("--install".to_string());
+    }
+    if input.temporary {
+        args.push("--temp".to_string());
+    }
+    args.push("--json".to_string());
+    if via.is_none() || !target.is_empty() {
+        check_hc_word("target", target)?;
+        // After `--`, so nothing in it is read as an option.
+        args.push("--".to_string());
+        args.push(target.to_string());
+    }
+    Ok(args)
+}
+
+/// `hc machine <sub> [--json] -- <machine> [extra…]`
+pub fn build_hc_machine_args(sub: &str, machine: &str, extra: &[&str]) -> Result<Vec<String>, HcMachineError> {
+    let machine = machine.trim();
+    check_hc_word("machine", machine)?;
+    for e in extra {
+        check_hc_word("new name", e.trim())?;
+    }
+    let mut args = vec!["machine".to_string(), sub.to_string(), "--json".to_string(), "--".to_string()];
+    args.push(machine.to_string());
+    args.extend(extra.iter().map(|e| e.trim().to_string()));
+    Ok(args)
+}
+
+/// hc prints its JSON on stdout (errors too, with `--json`); fall back to stderr text.
+pub fn parse_hc_machine_output(res: &CommandResult) -> HcMachineOutcome {
+    let parsed = serde_json::from_str::<Value>(res.stdout.trim())
+        .or_else(|_| serde_json::from_str::<Value>(res.stderr.trim()));
+    if let Ok(val) = &parsed {
+        if let Some(err) = val.get("error") {
+            if let Ok(e) = serde_json::from_value::<HcMachineError>(err.clone()) {
+                return HcMachineOutcome::err(e);
+            }
+        }
+        if res.code == 0 {
+            return HcMachineOutcome::ok(val.clone());
+        }
+    }
+    if res.code == 0 {
+        return HcMachineOutcome::ok(Value::Null);
+    }
+    let text = if res.stderr.trim().is_empty() { res.stdout.trim() } else { res.stderr.trim() };
+    HcMachineOutcome::err(HcMachineError::new(
+        "failed",
+        if text.is_empty() { format!("hc exited with code {}", res.code) } else { text.to_string() },
+    ))
+}
+
+async fn run_hc_machine(core: &HostCore, args: Result<Vec<String>, HcMachineError>, timeout_secs: u64) -> HcMachineOutcome {
+    let args = match args {
+        Ok(a) => a,
+        Err(e) => return HcMachineOutcome::err(e),
+    };
+    let env = core.get_env().await;
+    if env.hc_path.is_none() {
+        return HcMachineOutcome::err(HcMachineError::new("hc_missing", "hc is not installed on this computer"));
+    }
+    match run_hc_cli(&env, &args, true, timeout_secs).await {
+        Ok(res) => parse_hc_machine_output(&res),
+        Err(e) if e.contains("timed out") => HcMachineOutcome::err(HcMachineError::new("timeout", e)),
+        Err(e) => HcMachineOutcome::err(HcMachineError::new("failed", e)),
+    }
+}
+
+/// A machine was fixed (tested, updated, logged in again): poll it on the next round instead of
+/// waiting out the backoff its earlier failures earned.
+fn reset_remote_backoff(core: &HostCore, machine: &str) {
+    let mut backoff = core.remote_poll_backoff.lock().unwrap_or_else(|e| e.into_inner());
+    backoff.record(machine, true, std::time::Instant::now());
+}
+
+pub async fn hc_machine_list_core(core: &HostCore) -> HcMachineOutcome {
+    run_hc_machine(
+        core,
+        Ok(vec!["machine".to_string(), "ls".to_string(), "--json".to_string()]),
+        HC_MACHINE_QUICK_TIMEOUT_SECS,
+    )
+    .await
+}
+
+pub async fn hc_machine_add_core(core: &HostCore, input: HcMachineAddInput) -> HcMachineOutcome {
+    let timeout = if input.install { HC_MACHINE_INSTALL_TIMEOUT_SECS } else { HC_MACHINE_QUICK_TIMEOUT_SECS * 3 };
+    run_hc_machine(core, build_hc_machine_add_args(&input), timeout).await
+}
+
+pub async fn hc_machine_rename_core(core: &HostCore, machine: String, new_name: String) -> HcMachineOutcome {
+    let out = run_hc_machine(
+        core,
+        build_hc_machine_args("rename", &machine, &[new_name.as_str()]),
+        HC_MACHINE_QUICK_TIMEOUT_SECS,
+    )
+    .await;
+    if out.ok {
+        reset_remote_backoff(core, new_name.trim());
+    }
+    out
+}
+
+pub async fn hc_machine_remove_core(core: &HostCore, machine: String) -> HcMachineOutcome {
+    run_hc_machine(core, build_hc_machine_args("rm", &machine, &[]), HC_MACHINE_QUICK_TIMEOUT_SECS).await
+}
+
+pub async fn hc_machine_update_core(core: &HostCore, machine: String) -> HcMachineOutcome {
+    let out = run_hc_machine(core, build_hc_machine_args("update", &machine, &[]), HC_MACHINE_INSTALL_TIMEOUT_SECS).await;
+    if out.ok {
+        reset_remote_backoff(core, machine.trim());
+    }
+    out
+}
+
+/// Probe run on the machine: is git there, and can dudu's pm run (pmlib in dudu's venv or
+/// python3, else a pm.py skill copy). One `key=value` per line.
+pub const MACHINE_PROBE_SH: &str = r#"unset HC_TERMINAL_ID HERDR_PANE_ID
+if command -v git >/dev/null 2>&1; then echo "git=$(git --version 2>/dev/null | head -n 1)"; else echo "git="; fi
+pm=""
+for py in "$HOME/.local/share/dudu/venv/bin/python3" python3; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('pmlib.__main__') else 1)" >/dev/null 2>&1; then
+    pm="$("$py" -c "import importlib.metadata as m; print(m.version('pmlib'))" 2>/dev/null)"
+    [ -n "$pm" ] || pm="installed"
+    break
+  fi
+done
+if [ -z "$pm" ]; then
+  for f in "$HOME/.claude/skills/pm/scripts/pm.py" "$HOME/.codex/skills/pm/scripts/pm.py" "$HOME/.config/herdr-app/mods/pm-dash/skill/scripts/pm.py" "$HOME/.pi/agent/skills/pm/scripts/pm.py"; do
+    if [ -f "$f" ] && command -v python3 >/dev/null 2>&1; then pm="pm.py"; break; fi
+  done
+fi
+echo "pmlib=$pm""#;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineProbe {
+    /// `git --version` there, None when git is missing.
+    pub git: Option<String>,
+    /// pmlib's version (or `installed` / `pm.py`), None when pm cannot run there.
+    pub pmlib: Option<String>,
+}
+
+pub fn parse_machine_probe(stdout: &str) -> MachineProbe {
+    let mut probe = MachineProbe::default();
+    for line in stdout.lines() {
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let value = value.trim();
+        let value = (!value.is_empty()).then(|| value.to_string());
+        match key.trim() {
+            "git" => probe.git = value,
+            "pmlib" => probe.pmlib = value,
+            _ => {}
+        }
+    }
+    probe
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HcMachineTestResult {
+    pub machine: String,
+    /// Its state in `hc machine ls` (`connected`, `connecting`, `needs_login`, …), None when it is not listed.
+    pub state: Option<String>,
+    pub why: Option<String>,
+    pub version: Option<String>,
+    /// `hc exec` there ran the probe.
+    pub reachable: bool,
+    /// How long that round trip took.
+    pub latency_ms: Option<u64>,
+    pub git: Option<String>,
+    pub pmlib: Option<String>,
+    pub error: Option<HcMachineError>,
+}
+
+/// State from `hc machine ls`, then a timed `hc exec` of the probe on it.
+pub async fn hc_machine_test_core(core: &HostCore, machine: String) -> HcMachineTestResult {
+    let name = machine.trim().to_string();
+    let mut out = HcMachineTestResult { machine: name.clone(), ..Default::default() };
+    if let Err(e) = check_hc_word("machine", &name) {
+        out.error = Some(e);
+        return out;
+    }
+    let listed = hc_machine_list_core(core).await;
+    if let Some(error) = listed.error {
+        out.error = Some(error);
+        return out;
+    }
+    let entry = listed
+        .result
+        .as_ref()
+        .and_then(|v| v.get("machines"))
+        .and_then(Value::as_array)
+        .and_then(|arr| arr.iter().find(|m| m.get("name").and_then(Value::as_str) == Some(name.as_str())))
+        .cloned();
+    let Some(entry) = entry else {
+        out.error = Some(HcMachineError::new("machine_unknown", format!("unknown machine \"{name}\"")));
+        return out;
+    };
+    let text = |k: &str| entry.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    out.state = text("state");
+    out.why = text("why");
+    out.version = text("version");
+
+    let env = core.get_env().await;
+    let argv = vec!["sh".to_string(), "-c".to_string(), MACHINE_PROBE_SH.to_string()];
+    let started = std::time::Instant::now();
+    let res = run_hc_remote_exec(&env, &name, None, &argv, HC_MACHINE_TEST_TIMEOUT_SECS).await;
+    let elapsed = started.elapsed().as_millis() as u64;
+    match res {
+        Ok(r) if r.code == 0 => {
+            let probe = parse_machine_probe(&r.stdout);
+            out.reachable = true;
+            out.latency_ms = Some(elapsed);
+            out.git = probe.git;
+            out.pmlib = probe.pmlib;
+            reset_remote_backoff(core, &name);
+        }
+        Ok(r) => out.error = parse_hc_machine_output(&r).error,
+        Err(e) if e.contains("timed out") => out.error = Some(HcMachineError::new("timeout", e)),
+        Err(e) => out.error = Some(HcMachineError::new("failed", e)),
+    }
+    out
+}
+
+#[tauri::command]
+pub async fn hc_machine_list(state: State<'_, AppState>) -> Result<HcMachineOutcome, String> {
+    Ok(hc_machine_list_core(&state.core).await)
+}
+
+#[tauri::command]
+pub async fn hc_machine_add(input: HcMachineAddInput, state: State<'_, AppState>) -> Result<HcMachineOutcome, String> {
+    Ok(hc_machine_add_core(&state.core, input).await)
+}
+
+#[tauri::command]
+pub async fn hc_machine_rename(
+    machine: String,
+    new_name: String,
+    state: State<'_, AppState>,
+) -> Result<HcMachineOutcome, String> {
+    Ok(hc_machine_rename_core(&state.core, machine, new_name).await)
+}
+
+#[tauri::command]
+pub async fn hc_machine_remove(machine: String, state: State<'_, AppState>) -> Result<HcMachineOutcome, String> {
+    Ok(hc_machine_remove_core(&state.core, machine).await)
+}
+
+#[tauri::command]
+pub async fn hc_machine_update(machine: String, state: State<'_, AppState>) -> Result<HcMachineOutcome, String> {
+    Ok(hc_machine_update_core(&state.core, machine).await)
+}
+
+#[tauri::command]
+pub async fn hc_machine_test(machine: String, state: State<'_, AppState>) -> Result<HcMachineTestResult, String> {
+    Ok(hc_machine_test_core(&state.core, machine).await)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn machine_add(target: &str) -> HcMachineAddInput {
+        HcMachineAddInput { target: target.into(), install: true, ..Default::default() }
+    }
+
+    #[test]
+    fn machine_add_args_put_the_target_after_double_dash_and_refuse_options() {
+        assert_eq!(
+            build_hc_machine_add_args(&machine_add("  dev@example.test:2222 ")).unwrap(),
+            ["machine", "add", "--install", "--json", "--", "dev@example.test:2222"]
+        );
+        let full = HcMachineAddInput {
+            target: "vps".into(),
+            name: Some(" box ".into()),
+            install: false,
+            temporary: true,
+            via: None,
+            session: Some("work".into()),
+        };
+        assert_eq!(
+            build_hc_machine_add_args(&full).unwrap(),
+            ["machine", "add", "--name", "box", "--session", "work", "--temp", "--json", "--", "vps"]
+        );
+        // --via needs a name, and then the target may be left out.
+        let via = HcMachineAddInput { via: Some("fly ssh console -a app -C".into()), ..machine_add("") };
+        assert_eq!(build_hc_machine_add_args(&via).unwrap_err().kind, "invalid_params");
+        let via = HcMachineAddInput { name: Some("fly".into()), ..via };
+        assert_eq!(
+            build_hc_machine_add_args(&via).unwrap(),
+            ["machine", "add", "--via", "fly ssh console -a app -C", "--name", "fly", "--install", "--json"]
+        );
+        for bad in ["", "-oProxyCommand=touch x", "a\nb"] {
+            assert!(build_hc_machine_add_args(&machine_add(bad)).is_err(), "{bad:?}");
+        }
+        let bad_name = HcMachineAddInput { name: Some("--json".into()), ..machine_add("vps") };
+        assert!(build_hc_machine_add_args(&bad_name).is_err());
+        let bad_via = HcMachineAddInput { via: Some("ssh a\nrm x".into()), name: Some("a".into()), ..machine_add("") };
+        assert!(build_hc_machine_add_args(&bad_via).is_err());
+    }
+
+    #[test]
+    fn machine_args_and_outputs() {
+        assert_eq!(
+            build_hc_machine_args("rename", " dev ", &["dev2"]).unwrap(),
+            ["machine", "rename", "--json", "--", "dev", "dev2"]
+        );
+        assert!(build_hc_machine_args("rm", "-x", &[]).is_err());
+        assert!(build_hc_machine_args("rename", "dev", &["--force"]).is_err());
+
+        let ok = parse_hc_machine_output(&CommandResult { code: 0, stdout: r#"{"removed":"dev"}"#.into(), stderr: String::new() });
+        assert!(ok.ok);
+        assert_eq!(ok.result.unwrap()["removed"], "dev");
+
+        let err = parse_hc_machine_output(&CommandResult {
+            code: 4,
+            stdout: r#"{"error":{"hint":"see `hc machine ls`","kind":"machine_unknown","message":"unknown machine \"x\""}}"#.into(),
+            stderr: String::new(),
+        });
+        assert!(!err.ok);
+        let e = err.error.unwrap();
+        assert_eq!((e.kind.as_str(), e.hint.as_str()), ("machine_unknown", "see `hc machine ls`"));
+
+        let plain = parse_hc_machine_output(&CommandResult { code: 1, stdout: String::new(), stderr: "boom\n".into() });
+        assert_eq!(plain.error.unwrap().message, "boom");
+    }
+
+    #[test]
+    fn machine_probe_lines() {
+        let p = parse_machine_probe("git=git version 2.43.0\npmlib=0.9.1\nnoise\n");
+        assert_eq!(p.git.as_deref(), Some("git version 2.43.0"));
+        assert_eq!(p.pmlib.as_deref(), Some("0.9.1"));
+        assert_eq!(parse_machine_probe("git=\npmlib=\n"), MachineProbe::default());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn machine_test_reports_state_latency_and_readiness() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("hc.log");
+        let hc = tmp.path().join("hc");
+        std::fs::write(
+            &hc,
+            format!(
+                r#"#!/bin/sh
+echo "$@" >> "{log}"
+if [ "$1" = "machine" ] && [ "$2" = "ls" ]; then
+  printf '{{"machines":[{{"name":"dev","state":"connected","version":"0.1.22","host":"dev","target":"dev","id":"1"}},{{"name":"off","state":"needs_login","why":"password needed","version":"0.1.22","host":"off","target":"off","id":"2"}}]}}\n'
+  exit 0
+fi
+if [ "$1" = "exec" ]; then
+  case "$*" in
+    *"--on dev "*) printf 'git=git version 2.43.0\npmlib=0.9.1\n'; exit 0 ;;
+    *) printf '{{"error":{{"kind":"login_needed","message":"off needs a login","hint":"hc machine login off"}}}}\n'; exit 1 ;;
+  esac
+fi
+exit 9
+"#,
+                log = log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&hc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let core = HostCore::new_with_env(ResolvedEnv {
+            path: "/usr/bin:/bin".into(),
+            home_dir: tmp.path().into(),
+            ledger_home: tmp.path().into(),
+            hc_path: Some(hc),
+            ..Default::default()
+        });
+
+        let ok = hc_machine_test_core(&core, "dev".into()).await;
+        assert!(ok.reachable && ok.error.is_none(), "{ok:?}");
+        assert_eq!(ok.state.as_deref(), Some("connected"));
+        assert!(ok.latency_ms.is_some());
+        assert_eq!(ok.git.as_deref(), Some("git version 2.43.0"));
+        assert_eq!(ok.pmlib.as_deref(), Some("0.9.1"));
+
+        let off = hc_machine_test_core(&core, "off".into()).await;
+        assert!(!off.reachable);
+        assert_eq!(off.state.as_deref(), Some("needs_login"));
+        assert_eq!(off.why.as_deref(), Some("password needed"));
+        assert_eq!(off.error.unwrap().kind, "login_needed");
+
+        let unknown = hc_machine_test_core(&core, "nope".into()).await;
+        assert_eq!(unknown.error.unwrap().kind, "machine_unknown");
+
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert!(calls.contains("exec --on dev --timeout 20 -- sh -c"), "{calls}");
+        assert!(!calls.contains("--on nope"), "an unknown machine is not exec'd: {calls}");
+
+        let missing = HostCore::new_with_env(ResolvedEnv { hc_path: None, ..Default::default() });
+        assert_eq!(hc_machine_list_core(&missing).await.error.unwrap().kind, "hc_missing");
+    }
 
     #[test]
     fn test_recent_remote_cache_is_reused_only_while_fresh() {

@@ -83,6 +83,8 @@ Scan with iPhone Camera to pair with dudu:
 - `--name <hostName>` overrides the host name for this code.
 - `--json` prints `code`, `formattedCode`, `expiresAtMs`, `baseUrl`, `hostName`, `uri` and `webUrl` instead.
 
+If the saved gateway config is still bound to `127.0.0.1` with no `--public-origin`, `pair` refuses to emit an unreachable loopback code unless you pass `--url` explicitly.
+
 `pair` writes the code to the gateway's state; a running `serve` (or the desktop app's gateway) accepts it. See [iPhone & iPad](./mobile#_3-pair) for the phone side.
 
 ### `status` and `doctor`

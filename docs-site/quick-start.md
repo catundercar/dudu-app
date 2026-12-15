@@ -30,7 +30,7 @@ When first-run setup does not open (you already have projects, or you finished o
 
 | Row | What it checks | If it is missing |
 | --- | --- | --- |
-| **Python 3.9+ & pmlib** | A Python 3.9 or later that can load `pmlib` | **Install** downloads a standalone Python 3.12 (macOS: python-build-standalone from GitHub; Windows: the python.org embeddable zip) |
+| **Python 3.9+ & pmlib** | A Python 3.9 or later that can load `pmlib` | **Install** downloads a standalone Python 3.12 (macOS & Linux: python-build-standalone from GitHub; Windows: the python.org embeddable zip) |
 | **Git** | `git` on your machine. Needed for project folders and the diff views | **Install** runs `xcode-select --install` on macOS; on Windows it tries `winget install Git.Git`, then falls back to MinGit from GitHub |
 | **hc Terminal Engine** | Herdr Core (`hc`), which runs agent terminals | **Install** installs the core bundled with dudu, or **Update** when your core is too old |
 

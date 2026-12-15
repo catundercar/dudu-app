@@ -1,10 +1,10 @@
 # The desktop app
 
-A tour of the desktop app on macOS and Windows. Labels are given as they appear in English; the app is also available in Chinese (see [Language and theme](#language-and-theme)).
+A tour of the desktop app on macOS and Windows. Labels are given as they appear in English; the app is also available in Chinese (see [Language, theme, and zoom](#language-theme-and-zoom)).
 
 ## Sidebar
 
-- **Projects** opens the board; **+** creates a project. Below it, projects are grouped (for example **Needs attention**, **Online**), with a **Wait** pill on projects that have something waiting for you.
+- **Projects** opens the board; **+** creates a project. Below it, projects are grouped by status (**Needs attention**, **Online**, **Offline**) by default, with a **Wait** pill on projects that have something waiting for you. When remote machines are configured, use the switch in the **PM** header to group projects by machine (**Local** and each remote machine, collapsible).
 - **Temp Sessions** (<kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>N</kbd>) opens [temp sessions](#temp-sessions).
 - **Agents** lists the coordinator and worker terminals with their state.
 - At the bottom: **Cost & Token Usage**, **Machines** (see [Remote machines](./remote-machines)) and **Daemon** (the [remote gateway](./mobile)).
@@ -81,10 +81,11 @@ dudu adds a tray (menu bar) icon. Its menu shows the gateway status, the number 
 
 On macOS, when the dudu window is not focused, dudu shows a system notification for a new question waiting for you ("*project* · Waiting for you") and for a new PM reply ("*project* · PM"), on this computer or a remote machine. Replies that were already there when dudu started do not notify. Clicking a notification opens the project or thread. A project with an unread PM reply keeps its dot until you look at it with the dudu window focused; a window that is only visible behind another app does not count. macOS asks for permission the first time. Desktop notifications are not implemented on Windows yet. To get alerts on your phone instead, see [Notifications](./notifications).
 
-## Language and theme
+## Language, theme, and zoom
 
 - **Language**: the `中文 | EN` switch in the sidebar footer. dudu remembers your choice.
 - **Theme**: the theme pill in the sidebar footer: **Graphite** (default), **Ink**, **Moss** or **Paper**.
+- **Interface Zoom**: adjust desktop interface zoom (50%–200%, 10% steps) in **Preferences** → **Interface Zoom**, from the macOS **View** menu (**Zoom In**, **Zoom Out**, **Actual Size**), or with <kbd>⌘</kbd> <kbd>=</kbd> / <kbd>⌘</kbd> <kbd>+</kbd>, <kbd>⌘</kbd> <kbd>-</kbd>, and <kbd>⌘</kbd> <kbd>0</kbd>. dudu remembers your zoom level on launch.
 
 ## Keyboard shortcuts
 
@@ -92,6 +93,9 @@ On Windows use <kbd>Ctrl</kbd> where macOS uses <kbd>⌘</kbd>.
 
 | Shortcut | Action |
 | --- | --- |
+| <kbd>⌘</kbd> <kbd>=</kbd> / <kbd>⌘</kbd> <kbd>+</kbd> | Zoom in (+10%, up to 200%) |
+| <kbd>⌘</kbd> <kbd>-</kbd> | Zoom out (-10%, down to 50%) |
+| <kbd>⌘</kbd> <kbd>0</kbd> | Reset zoom (100%) |
 | <kbd>⌘</kbd> <kbd>K</kbd> | Search the current project |
 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>N</kbd> | New temp session |
 | <kbd>⌘</kbd> <kbd>B</kbd> | Toggle the sidebar |
