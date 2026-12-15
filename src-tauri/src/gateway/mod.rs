@@ -1449,9 +1449,17 @@ mod tests {
         assert_eq!(dup_get.status(), 401);
         assert!(dup_get.headers().get("access-control-allow-origin").is_none());
 
-        // Prove none of the rejected malicious POST /api/v1/pm/exec attempts executed anything
+        // Prove none of the rejected malicious POST /api/v1/pm/exec attempts executed anything.
+        // The gateway's own prewarm runs this python too (`-m pmlib state`, `-m pmlib tokens ...`),
+        // sooner or later depending on the machine, so look for the exec command itself.
+        let exec_ran = || {
+            std::fs::read_to_string(&exec_marker)
+                .unwrap_or_default()
+                .lines()
+                .any(|line| line.contains("status --json"))
+        };
         assert!(
-            !exec_marker.exists(),
+            !exec_ran(),
             "malicious Origin must NEVER execute /api/v1/pm/exec"
         );
 
@@ -1522,7 +1530,7 @@ mod tests {
             .unwrap();
         assert_eq!(cli_exec.status(), 200);
         assert!(cli_exec.headers().get("access-control-allow-origin").is_none());
-        assert!(exec_marker.exists(), "no-Origin loopback CLI must execute");
+        assert!(exec_ran(), "no-Origin loopback CLI must execute");
 
         let (mut cli_ws, _) = tokio_tungstenite::connect_async(format!("{ws_base}/api/v1/ws"))
             .await

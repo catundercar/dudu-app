@@ -1,7 +1,8 @@
 name: CI
 
-# Runs the same frontend checks as the release workflow's verify job, on every
-# pull request and push to main, so a release tag never finds them failing.
+# Runs the same frontend checks as the release workflow's verify job, and the
+# Rust tests, on every pull request and push to main, so a release tag never
+# finds them failing.
 
 on:
   pull_request:
@@ -93,3 +94,31 @@ jobs:
           npm run notices -- "$RUNNER_TEMP/notices.txt"
           grep -q '^- react ' "$RUNNER_TEMP/notices.txt"
           grep -q '^- tauri ' "$RUNNER_TEMP/notices.txt"
+
+  # The Rust side: the daemon, the gateway and the bridge to the bundled pmlib.
+  # Several tests start the pinned pmlib backend with python3, so a pmlib
+  # release that breaks the app fails here. macOS only: it is the one desktop
+  # platform these tests are known to pass on.
+  rust:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # The app bundles Python 3.12; test the backend on the same version.
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Run the Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
