@@ -130,8 +130,7 @@ it('fails staging with missing sources and detects drift in copied backend bytes
     const copy = path.join(dir, 'copy');
     stagePmlib(path.join(vendored, 'src'), copy);
     expect(JSON.parse(fs.readFileSync(path.join(copy, 'build-identity.json'), 'utf8'))).toMatchObject({
-      variant: 'standalone', source_sha: pin.source_sha, dudu_commit: pin.dudu_commit,
-      commit: pin.standalone.commit, payload_sha256: pin.standalone.payload_sha256,
+      pmlib: pin.tag, commit: pin.commit, source_sha: pin.source_sha, payload_sha256: pin.payload_sha256,
     });
     stagePmlib(copy, path.join(dir, 'restaged'));
     const launcher = path.join(copy, 'pmlib/rpc.py');

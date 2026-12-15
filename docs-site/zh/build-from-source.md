@@ -44,7 +44,7 @@ Tauri 会把 `Herdr Core.app` 原样复制到 `dudu.app/Contents/Resources`，�
 
 - `npm run stage:mac` / `stage:win` 会把 `scripts/herdr-core.lock.json` 中固定的 Herdr Core 版本下载到 `~/.cache/dudu-build`，校验和不符时拒绝使用，在 macOS 上还会检查其 Developer ID 签名。缓存之后可以离线准备。
 - `DUDU_HC_BIN=<herdr-core 二进制或 .app>` 改为打包一个开发版核心。
-- `pmlib` 从 `scripts/vendor/pmlib-src.tar.gz` 中的固定副本解压。设置 `DUDU_PMLIB_SRC=<包含 pmlib/ 的文件夹>` 可以从其他源码树打包。打包的源码必须与 `scripts/backend-source.lock.json` 中的哈希一致。
+- `pmlib` 从 `scripts/vendor/pmlib-src.tar.gz` 中的固定副本解压。这个副本是 [pmlib](https://github.com/catundercar/pmlib) 的一个发布版本，`scripts/backend-source.lock.json` 记录它的 tag 和 commit；`node scripts/pin-pmlib.mjs --from <pmlib 仓库> --ref <tag>` 会从发布版本同时写出这两个文件。设置 `DUDU_PMLIB_SRC=<包含 pmlib/ 的文件夹>` 可以从其他源码树打包。打包的源码必须与 `scripts/backend-source.lock.json` 中的哈希一致。
 - 运行时可用 `DUDU_PMLIB_PATH` 让 dudu 使用一份 `pmlib` 源码进行开发。
 
 ## 无界面守护进程

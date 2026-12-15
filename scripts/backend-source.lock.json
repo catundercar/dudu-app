@@ -1,14 +1,15 @@
 {
-  "dudu_commit": "28d9b46ffc790d2d8a78470806cd76b0904713a8",
-  "source_sha": "f522c6bcb1a97b380290d0af4c87cb0a810b14051572d7a4127636f4a37c75b9",
-  "capabilities": ["advisor", "task_archive"],
-  "skill": {
-    "commit": "28d9b46ffc790d2d8a78470806cd76b0904713a8",
-    "payload_sha256": "f6d0a6b581cd6bfa0b2d21db076806288649903d890fb4b4ffe96df4e836c0c6"
-  },
-  "standalone": {
-    "commit": "c844ebc0a6139beb575c01b49531081420d4ad5c",
-    "payload_sha256": "a14c936b77d8dc08a8b83504614296879950df5607b9a6c896316400646d4f83",
-    "archive_sha256": "d3aec40bf480a76a6a5764bec7d59b064b6f78518d0a586999e1f3b84ebdb25b"
-  }
+  "repo": "https://github.com/catundercar/pmlib",
+  "tag": "v0.2.0",
+  "commit": "0115e092eb7cef846d8fe37591afc6d0744d8660",
+  "source_sha": "cfb43a972f215dc3cfda673f7b8a43a6339997bc60560f6006d8b1faf24aa9c5",
+  "capabilities": [
+    "advisor",
+    "task_archive",
+    "operations",
+    "quick_project_link",
+    "approval_policy"
+  ],
+  "payload_sha256": "ea140b5b47e7af27f89c1a41623f3fc28973330f89aedb38b010967d0ad9639f",
+  "archive_sha256": "f7714a8ac9601bf85df7c70a1e80a1fac6368c8b37db4189846c40461458a313"
 }

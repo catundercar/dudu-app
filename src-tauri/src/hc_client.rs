@@ -2904,7 +2904,7 @@ printf '{{}}\n'
     fn remote_build_warnings_identify_peer_and_distinguish_drift_from_invalid_data() {
         let pin: Value = serde_json::from_str(include_str!("../../scripts/backend-source.lock.json")).unwrap();
         let sha = pin["source_sha"].as_str().unwrap();
-        let identity = json!({"source_sha":sha, "build_id":format!("sha256:{sha}"), "capabilities":["task_archive", "advisor"]});
+        let identity = json!({"source_sha":sha, "build_id":format!("sha256:{sha}"), "capabilities":pin["capabilities"].clone()});
         let mut states = HashMap::from([
             ("match".to_string(), identity.clone()), ("caps".into(), identity.clone()),
             ("sha".into(), identity.clone()), ("bad".into(), identity),

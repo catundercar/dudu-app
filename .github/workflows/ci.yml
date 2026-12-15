@@ -37,6 +37,12 @@ jobs:
       - name: Check for personal data
         run: npm run check:privacy
 
+      # The bundled backend is a pmlib release: the archive and the lock must be that release, unchanged.
+      - name: Check the bundled pmlib against its release
+        run: |
+          git clone --quiet https://github.com/catundercar/pmlib "$RUNNER_TEMP/pmlib"
+          node scripts/pin-pmlib.mjs --check --from "$RUNNER_TEMP/pmlib"
+
   docs:
     runs-on: ubuntu-latest
     steps:

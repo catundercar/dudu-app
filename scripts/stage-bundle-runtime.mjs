@@ -96,35 +96,51 @@ function stagedDigests(root) {
   return { source_sha: core.digest('hex'), payload_sha256: payload.digest('hex') };
 }
 
-export function stagePmlib(srcRoot = resolvePmlibSource(), destRoot = path.join(RESOURCES_DIR, 'pmlib')) {
-  if (!srcRoot) throw new Error('pmlib source not given. Set DUDU_PMLIB_SRC or stage from scripts/vendor/pmlib-src.tar.gz.');
-  const pin = JSON.parse(fs.readFileSync(path.join(__dirname, 'backend-source.lock.json'), 'utf8'));
-  const variant = fs.existsSync(path.join(srcRoot, 'pmlib/__main__.py')) ? 'standalone' : 'skill';
-  const required = variant === 'skill' ? ['pm.py'] : ['pmlib/__main__.py', 'pmlib/rpc.py', 'pmlib/installer.py'];
-  for (const file of ['pmlib/__init__.py', 'pmlib/contracts/build.py', ...required]) {
-    if (!fs.statSync(path.join(srcRoot, file), { throwIfNoEntry: false })?.isFile()) {
-      throw new Error(`Incomplete backend: missing ${file} in ${srcRoot}`);
+// Copies what is staged from the `src` folder of a pmlib release (https://github.com/catundercar/pmlib) into the
+// empty folder `dest`, and returns the digests of the copy.
+function copyPmlib(srcRoot, dest) {
+  for (const file of ['__init__.py', 'contracts/build.py', '__main__.py', 'rpc.py', 'installer.py']) {
+    if (!fs.statSync(path.join(srcRoot, 'pmlib', file), { throwIfNoEntry: false })?.isFile()) {
+      throw new Error(`Incomplete backend: missing pmlib/${file} in ${srcRoot}`);
     }
   }
+  for (const entry of fs.readdirSync(srcRoot, { withFileTypes: true })) {
+    if (entry.isFile() && /^pm.*\.py$/i.test(entry.name)) {
+      fs.copyFileSync(path.join(srcRoot, entry.name), path.join(dest, entry.name));
+    }
+  }
+  copyFilteredDir(path.join(srcRoot, 'pmlib'), path.join(dest, 'pmlib'));
+  return stagedDigests(dest);
+}
 
+// The digests that staging `srcRoot` would give, whatever the lock says (scripts/pin-pmlib.mjs writes the lock from them).
+export function pmlibDigests(srcRoot) {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dudu-pmlib-digest-'));
+  try {
+    return copyPmlib(srcRoot, temp);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+export function readBackendPin() {
+  return JSON.parse(fs.readFileSync(path.join(__dirname, 'backend-source.lock.json'), 'utf8'));
+}
+
+export function stagePmlib(srcRoot = resolvePmlibSource(), destRoot = path.join(RESOURCES_DIR, 'pmlib')) {
+  if (!srcRoot) throw new Error('pmlib source not given. Set DUDU_PMLIB_SRC or stage from scripts/vendor/pmlib-src.tar.gz.');
+  const pin = readBackendPin();
   fs.mkdirSync(path.dirname(destRoot), { recursive: true });
   const temp = fs.mkdtempSync(destRoot + '.tmp-');
   try {
-    for (const entry of fs.readdirSync(srcRoot, { withFileTypes: true })) {
-      if (entry.isFile() && /^pm.*\.py$/i.test(entry.name)) {
-        fs.copyFileSync(path.join(srcRoot, entry.name), path.join(temp, entry.name));
-      }
+    const digests = copyPmlib(srcRoot, temp);
+    if (digests.source_sha !== pin.source_sha || digests.payload_sha256 !== pin.payload_sha256) {
+      throw new Error(`Backend SHA mismatch for pmlib ${pin.tag}@${pin.commit} from ${srcRoot}: expected source_sha ${pin.source_sha}, payload ${pin.payload_sha256}; staged source_sha ${digests.source_sha}, payload ${digests.payload_sha256}`);
     }
-    copyFilteredDir(path.join(srcRoot, 'pmlib'), path.join(temp, 'pmlib'));
-    const digests = stagedDigests(temp);
-    const { commit, payload_sha256 } = pin[variant];
-    if (digests.source_sha !== pin.source_sha || digests.payload_sha256 !== payload_sha256) {
-      throw new Error(`Backend SHA mismatch for ${variant}@${commit} from ${srcRoot}: expected source_sha ${pin.source_sha}, payload ${payload_sha256}; staged source_sha ${digests.source_sha}, payload ${digests.payload_sha256}`);
-    }
-    const identity = { ...digests, build_id: 'sha256:' + digests.source_sha, dudu_commit: pin.dudu_commit, variant, commit };
+    const identity = { ...digests, build_id: 'sha256:' + digests.source_sha, pmlib: pin.tag, commit: pin.commit };
     fs.writeFileSync(path.join(temp, 'build-identity.json'), JSON.stringify(identity, null, 2) + '\n');
     fs.renameSync(temp, destRoot);
-    console.log(`[stage-bundle-runtime] staged ${variant}@${commit} (source_sha ${digests.source_sha})`);
+    console.log(`[stage-bundle-runtime] staged pmlib ${pin.tag}@${pin.commit.slice(0, 12)} (source_sha ${digests.source_sha})`);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
@@ -375,13 +391,13 @@ export function stageHerdrCore(root, {
   return dest;
 }
 
-// The default source contains only LICENSE and src/ from the locked pmlib commit:
-// git archive --format=tar <commit> LICENSE src   (commit from https://github.com/catundercar/pmlib) | gzip -n -9 > scripts/vendor/pmlib-src.tar.gz
+// The default source holds LICENSE and src/ of the pmlib release that scripts/backend-source.lock.json names.
+// scripts/pin-pmlib.mjs writes the archive and the lock together, and checks them against the pmlib repository.
 function unpackPinnedSource(temp) {
   const archive = path.join(__dirname, 'vendor', 'pmlib-src.tar.gz');
-  const pin = JSON.parse(fs.readFileSync(path.join(__dirname, 'backend-source.lock.json'), 'utf8'));
+  const pin = readBackendPin();
   const sha = createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
-  if (sha !== pin.standalone.archive_sha256) throw new Error('Pinned pmlib source archive SHA mismatch');
+  if (sha !== pin.archive_sha256) throw new Error('Pinned pmlib source archive SHA mismatch');
   const unpacked = path.join(temp, 'source');
   fs.mkdirSync(unpacked);
   execFileSync('tar', ['-xzf', archive, '-C', unpacked]);

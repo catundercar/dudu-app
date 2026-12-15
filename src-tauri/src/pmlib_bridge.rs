@@ -495,7 +495,7 @@ impl BuildIdentity {
         #[derive(Deserialize)]
         struct BackendPin {
             source_sha: String,
-            dudu_commit: String,
+            tag: String,
             capabilities: BTreeSet<String>,
         }
         static PIN: std::sync::LazyLock<BackendPin> = std::sync::LazyLock::new(|| {
@@ -505,8 +505,8 @@ impl BuildIdentity {
             return Some(format!("pmlib {origin}: backend did not report a build identity (legacy v1)"));
         };
         (identity.source_sha != PIN.source_sha || identity.capabilities != PIN.capabilities).then(|| format!(
-            "pmlib {origin}: expected source_sha {} and capabilities {:?} (dudu {}), received {} with {:?}",
-            PIN.source_sha, PIN.capabilities, PIN.dudu_commit, identity.build_id, identity.capabilities
+            "pmlib {origin}: expected source_sha {} and capabilities {:?} (pmlib {}), received {} with {:?}",
+            PIN.source_sha, PIN.capabilities, PIN.tag, identity.build_id, identity.capabilities
         ))
     }
 }
@@ -3443,7 +3443,7 @@ mod tests {
         assert!(BuildIdentity::warning(empty.as_ref(), "test").unwrap().contains("legacy"));
         let pin: Value = serde_json::from_str(include_str!("../../scripts/backend-source.lock.json")).unwrap();
         let sha = pin["source_sha"].as_str().unwrap();
-        let mut value = json!({"source_sha":sha, "build_id":format!("sha256:{sha}"), "capabilities":["advisor","task_archive"]});
+        let mut value = json!({"source_sha":sha, "build_id":format!("sha256:{sha}"), "capabilities":pin["capabilities"].clone()});
         let identity = BuildIdentity::read(&value, "ping").unwrap();
         assert!(BuildIdentity::warning(identity.as_ref(), "ping").is_none());
         value["capabilities"] = json!([true]);

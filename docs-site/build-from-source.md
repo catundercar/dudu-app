@@ -44,7 +44,7 @@ Tauri copies `Herdr Core.app` into `dudu.app/Contents/Resources` byte for byte a
 
 - `npm run stage:mac` / `stage:win` download the Herdr Core release pinned in `scripts/herdr-core.lock.json` into `~/.cache/dudu-build`, refuse it on a checksum mismatch, and on macOS check its Developer ID signature. Once cached, staging works offline.
 - `DUDU_HC_BIN=<herdr-core binary or .app>` stages a developer build of the core instead.
-- `pmlib` is unpacked from the pinned copy in `scripts/vendor/pmlib-src.tar.gz`. Set `DUDU_PMLIB_SRC=<folder containing pmlib/>` to stage from another source tree. Staged sources must match the hashes in `scripts/backend-source.lock.json`.
+- `pmlib` is unpacked from the pinned copy in `scripts/vendor/pmlib-src.tar.gz`, a release of [pmlib](https://github.com/catundercar/pmlib) that `scripts/backend-source.lock.json` names by tag and commit. `node scripts/pin-pmlib.mjs --from <pmlib clone> --ref <tag>` writes both files from a release. Set `DUDU_PMLIB_SRC=<folder containing pmlib/>` to stage from another source tree. Staged sources must match the hashes in `scripts/backend-source.lock.json`.
 - At run time, `DUDU_PMLIB_PATH` points dudu at a `pmlib` checkout for development.
 
 ## Headless daemon
