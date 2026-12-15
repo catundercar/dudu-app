@@ -59,7 +59,9 @@ export interface MobilePairViewProps {
   onPaired: (host: RemoteHostRecord) => Promise<void> | void;
   onSelectHost: (host: RemoteHostRecord) => Promise<void> | void;
   onUpdateHost?: (hostId: string, patch: { name: string; url: string }) => Promise<void> | void;
-  onRemoveHost: (hostId: string) => Promise<void> | void;
+  onRemoveHost: (
+    hostId: string,
+  ) => Promise<{ remoteRevoked: boolean; reason: string } | void> | void;
   onBack?: () => void;
   onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
 }
@@ -114,6 +116,9 @@ export const MobilePairView: React.FC<MobilePairViewProps> = ({
   const [editError, setEditError] = useState<string>('');
   const [editSaving, setEditSaving] = useState<boolean>(false);
   const [editSavedNotice, setEditSavedNotice] = useState<string>('');
+  const [confirmingRemoveHostId, setConfirmingRemoveHostId] = useState<string | null>(null);
+  const [removingHostId, setRemovingHostId] = useState<string | null>(null);
+  const [removeNotice, setRemoveNotice] = useState<string>('');
   const [bonjourHosts, setBonjourHosts] = useState<DiscoveredGatewayHost[]>([]);
   const [subnetHosts, setSubnetHosts] = useState<DiscoveredGatewayHost[]>([]);
   const [bonjourBusy, setBonjourBusy] = useState<boolean>(false);
@@ -481,6 +486,10 @@ export const MobilePairView: React.FC<MobilePairViewProps> = ({
   useEffect(() => {
     if (!onRegisterBackHandler) return;
     onRegisterBackHandler(() => {
+      if (confirmingRemoveHostId) {
+        setConfirmingRemoveHostId(null);
+        return true;
+      }
       if (editingHostId) {
         cancelEditingHost();
         return true;
@@ -492,7 +501,34 @@ export const MobilePairView: React.FC<MobilePairViewProps> = ({
       return false;
     });
     return () => onRegisterBackHandler(null);
-  }, [onRegisterBackHandler, editingHostId, quickLinkOpen, cancelEditingHost]);
+  }, [onRegisterBackHandler, confirmingRemoveHostId, editingHostId, quickLinkOpen, cancelEditingHost]);
+
+  const handleConfirmRemoveHost = useCallback(
+    async (host: RemoteHostRecord) => {
+      if (removingHostId) return;
+      setRemovingHostId(host.id);
+      setRemoveNotice('');
+      try {
+        const res = await onRemoveHost(host.id);
+        setConfirmingRemoveHostId((cur) => (cur === host.id ? null : cur));
+        setSwipedHostId((cur) => (cur === host.id ? null : cur));
+        if (
+          res &&
+          !res.remoteRevoked &&
+          (res.reason === 'offline' || res.reason === 'unsupported')
+        ) {
+          setRemoveNotice(
+            zh
+              ? `已从本机移除「${host.name}」，但当前未能联系到主机吊销令牌。请回到主机端手动吊销该设备。`
+              : `Removed "${host.name}" locally, but the host could not be reached to revoke its token. Revoke this device on the host when it is online.`,
+          );
+        }
+      } finally {
+        setRemovingHostId(null);
+      }
+    },
+    [onRemoveHost, removingHostId, zh],
+  );
 
   const startEditingHost = useCallback(
     (host: RemoteHostRecord) => {
@@ -503,6 +539,7 @@ export const MobilePairView: React.FC<MobilePairViewProps> = ({
       editSaveSeqRef.current += 1;
       setEditSaving(false);
       setEditSavedNotice('');
+      setConfirmingRemoveHostId(null);
       setSwipedHostId(null);
       setEditingHostId(host.id);
       setEditName(host.name);
@@ -683,6 +720,24 @@ export const MobilePairView: React.FC<MobilePairViewProps> = ({
           gap: 20,
         }}
       >
+        {removeNotice && (
+          <div
+            data-testid="remove-host-offline-notice"
+            role="status"
+            style={{
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-lg)',
+              backgroundColor: 'color-mix(in srgb, var(--m-dot-warn) 12%, var(--m-surface))',
+              border: '1px solid color-mix(in srgb, var(--m-dot-warn) 32%, transparent)',
+              color: 'var(--m-ink)',
+              fontSize: 12,
+              lineHeight: 1.5,
+            }}
+          >
+            {removeNotice}
+          </div>
+        )}
+
         {/* Saved Hosts List */}
         {hosts.length > 0 && (
           <section
@@ -738,6 +793,8 @@ export const MobilePairView: React.FC<MobilePairViewProps> = ({
                 const isUnauthorized = isActive && connectionStatus === 'unauthorized';
                 const isSwiped = swipedHostId === host.id;
                 const isEditing = editingHostId === host.id;
+                const isConfirmingRemove = confirmingRemoveHostId === host.id;
+                const isRemoving = removingHostId === host.id;
 
                 const dotColor = isUnauthorized
                   ? 'var(--m-dot-warn)'
@@ -903,14 +960,20 @@ export const MobilePairView: React.FC<MobilePairViewProps> = ({
                         aria-label={zh ? `移除 ${host.name}` : `Remove ${host.name}`}
                         onClick={() => {
                           if (isEditing) cancelEditingHost();
-                          void onRemoveHost(host.id);
+                          setConfirmingRemoveHostId((cur) => (cur === host.id ? null : host.id));
                         }}
                         style={{
                           height: 32,
                           padding: isSwiped ? '0 11px' : '0 8px',
                           borderRadius: 'var(--radius-pill)',
-                          backgroundColor: isSwiped ? 'var(--m-dot-warn)' : 'var(--m-surface-2)',
-                          color: isSwiped ? 'var(--on-emphasis)' : 'var(--m-ink-2)',
+                          backgroundColor:
+                            isSwiped || isConfirmingRemove
+                              ? 'var(--m-dot-warn)'
+                              : 'var(--m-surface-2)',
+                          color:
+                            isSwiped || isConfirmingRemove
+                              ? 'var(--on-emphasis)'
+                              : 'var(--m-ink-2)',
                           fontSize: 12,
                           fontWeight: 500,
                           display: 'inline-flex',
@@ -923,6 +986,68 @@ export const MobilePairView: React.FC<MobilePairViewProps> = ({
                         {isSwiped && <span>{zh ? '删除' : 'Remove'}</span>}
                       </button>
                     </div>
+
+                    {isConfirmingRemove && (
+                      <div
+                        data-testid={`confirm-remove-host-panel-${host.id}`}
+                        role="alert"
+                        style={{
+                          padding: '10px 14px 12px',
+                          borderTop: '1px solid var(--m-line)',
+                          backgroundColor: 'color-mix(in srgb, var(--m-dot-warn) 8%, var(--m-surface-2))',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 9,
+                        }}
+                      >
+                        <div style={{ fontSize: 12, color: 'var(--m-ink)', lineHeight: 1.45 }}>
+                          {zh
+                            ? `确定移除「${host.name}」？移除前会尝试吊销主机端令牌，移除后需重新扫码配对。`
+                            : `Remove "${host.name}"? dudu will attempt to revoke this device's token on the host first.`}
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                          <button
+                            type="button"
+                            data-testid={`cancel-remove-host-${host.id}`}
+                            disabled={isRemoving}
+                            onClick={() => setConfirmingRemoveHostId(null)}
+                            style={{
+                              height: 30,
+                              padding: '0 12px',
+                              borderRadius: 'var(--radius-pill)',
+                              backgroundColor: 'var(--m-surface)',
+                              border: '1px solid var(--m-line-strong)',
+                              color: 'var(--m-ink-2)',
+                              fontSize: 12,
+                              fontWeight: 500,
+                            }}
+                          >
+                            {zh ? '取消' : 'Cancel'}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`confirm-remove-host-${host.id}`}
+                            disabled={isRemoving}
+                            onClick={() => void handleConfirmRemoveHost(host)}
+                            style={{
+                              height: 30,
+                              padding: '0 13px',
+                              borderRadius: 'var(--radius-pill)',
+                              backgroundColor: 'var(--m-dot-warn)',
+                              color: 'var(--on-emphasis)',
+                              fontSize: 12,
+                              fontWeight: 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                            }}
+                          >
+                            {isRemoving && <Loader2 size={12} className="spinner" />}
+                            <span>{zh ? '确认移除' : 'Remove'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {isEditing && (
                       <div

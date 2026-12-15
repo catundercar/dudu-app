@@ -121,6 +121,53 @@ export interface HcMachine {
   why?: string | null;
   since_ms?: number | null;
   temporary?: boolean;
+  /** The hc session used there (`--session`), null for its default. */
+  session?: string | null;
+  /** Reached with a `--via` command instead of ssh. */
+  via?: boolean;
+}
+
+/** hc's error for a machine command, or dudu's when hc could not run (`hc_missing`, `timeout`). */
+export interface HcMachineError {
+  kind: string;
+  message: string;
+  hint?: string;
+}
+
+/** What `hc machine …` did: hc's JSON in `result` on success. */
+export interface HcMachineOutcome<T = unknown> {
+  ok: boolean;
+  result?: T;
+  error?: HcMachineError;
+}
+
+export interface HcMachineAddInput {
+  /** How ssh reaches it: `vps`, `user@host`, `user@host:2222`, a Host from ~/.ssh/config. */
+  target: string;
+  name?: string | null;
+  /** Copy hc there without asking when it has none or one too old (default on). */
+  install?: boolean;
+  /** A short-lived machine (a sandbox for a task). */
+  temporary?: boolean;
+  /** Reach it with this command instead of ssh (needs a name). */
+  via?: string | null;
+  session?: string | null;
+}
+
+export interface HcMachineTestResult {
+  machine: string;
+  /** Its state in `hc machine ls`, null when it is not listed. */
+  state: string | null;
+  why: string | null;
+  version: string | null;
+  /** `hc exec` there ran the probe. */
+  reachable: boolean;
+  latencyMs: number | null;
+  /** `git --version` there, null when git is missing. */
+  git: string | null;
+  /** pmlib's version (or `installed` / `pm.py`), null when dudu's pm cannot run there. */
+  pmlib: string | null;
+  error: HcMachineError | null;
 }
 
 export interface HcListPayload {

@@ -84,6 +84,7 @@ import {
   type QuestionCardPart,
   type QuoteItem,
   type ReminderTimelineBlock,
+  resolvedTasksFromBlocks,
   searchConversationMessages,
   settlePending,
   snapshotLegacyEchoes,
@@ -809,7 +810,7 @@ const MobileConversation: React.FC<MobileConversationViewProps> = ({
   const remoteUploadCacheRef = useRef<Map<string, string>>(new Map());
   const handledFocusNonceRef = useRef<number>(0);
 
-  // Watch `sidePanel` active tab updates triggered from `MarkdownContent` (`#12`, `thread:`, `@doc`, `@file`)
+  // Watch `sidePanel` active tab updates triggered from `MarkdownContent` (`#12`, `thread:`, `@doc`, `@file`, helper chips)
   const lastSideTabStampRef = useRef<number | null>(null);
   useEffect(() => {
     const activeTab = sidePanel.activeTabKey
@@ -827,6 +828,15 @@ const MobileConversation: React.FC<MobileConversationViewProps> = ({
         setWorkbenchTarget({
           kind: activeTab.kind === 'diff' ? 'diff' : 'thread',
           taskId: String(activeTab.payload?.taskId || activeTab.id),
+          nonce: activeTab.lastActiveAt,
+        });
+        setWorkbenchOpen(true);
+      } else if (activeTab.kind === 'helper') {
+        // Helper chips in chat (e.g. a bare `hc:t70` terminal id) open the helper detail
+        setWorkbenchTab('threads');
+        setWorkbenchTarget({
+          kind: 'helper',
+          helperKey: String(activeTab.payload?.helperKey || activeTab.id),
           nonce: activeTab.lastActiveAt,
         });
         setWorkbenchOpen(true);
@@ -1928,6 +1938,11 @@ const MobileConversation: React.FC<MobileConversationViewProps> = ({
   }, []);
 
   // Bell count & cycling
+  const resolvedTaskSet = useMemo(
+    () => resolvedTasksFromBlocks(timelineBlocks),
+    [timelineBlocks],
+  );
+
   const optimisticAnsweredSet = useMemo(() => {
     const base = answeredTasks(timelineBlocks, currentPending, projectTasks);
     for (const blk of timelineBlocks) {
@@ -1941,10 +1956,16 @@ const MobileConversation: React.FC<MobileConversationViewProps> = ({
     return base;
   }, [timelineBlocks, currentPending, projectTasks, optimisticChosenByKey]);
 
-  const bellBadgeCount = useMemo(
-    () => bellCount(effectivePm, projectTasks, optimisticAnsweredSet, currentPending),
-    [effectivePm, projectTasks, optimisticAnsweredSet, currentPending],
-  );
+  const bellBadgeCount = useMemo(() => {
+    const settled = new Set<string>(optimisticAnsweredSet);
+    for (const id of resolvedTaskSet) settled.add(id);
+    for (const tk of projectTasks) {
+      if (typeof tk.review_of === 'string' && tk.review_of && resolvedTaskSet.has(tk.review_of)) {
+        settled.add(tk.id);
+      }
+    }
+    return bellCount(effectivePm, projectTasks, settled, currentPending);
+  }, [effectivePm, projectTasks, optimisticAnsweredSet, resolvedTaskSet, currentPending]);
 
   const handleBellTap = useCallback(() => {
     if (!effectivePm) return;
@@ -2345,7 +2366,7 @@ const MobileConversation: React.FC<MobileConversationViewProps> = ({
   );
 
   const effectiveHeaderWaiting =
-    optimisticAnsweredSet.size > 0
+    optimisticAnsweredSet.size > 0 || resolvedTaskSet.size > 0
       ? bellBadgeCount
       : Math.max(bellBadgeCount, currentPmRow?.waiting ?? 0);
 

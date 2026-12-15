@@ -48,6 +48,23 @@ export function answerText(title: string, option: string): string {
   return `【${title}】${option}`;
 }
 
+function resolveRecommendedIndex(
+  recommended: unknown,
+  recommendedIndex: unknown,
+  optionCount: number,
+): number {
+  if (optionCount <= 0) return -1;
+  if (
+    typeof recommendedIndex === 'number' &&
+    Number.isInteger(recommendedIndex) &&
+    recommendedIndex >= 0 &&
+    recommendedIndex < optionCount
+  ) {
+    return recommendedIndex;
+  }
+  return Boolean(recommended) ? 0 : -1;
+}
+
 export function asksAgain(e?: Partial<LedgerEvent> | null): boolean {
   if (!e) return false;
   return (
@@ -648,6 +665,140 @@ export function stripInlineProtocolTail(text: string): string {
 
 const HC_OPEN_TAG_RE = /^<hc(?:\s[^>]*)?>/i;
 const HC_CLOSE_TAG_RE = /<\/hc>/i;
+const PASTED_OPEN_AT_START_RE = /^(?:\[Pasted text #\d+[^\]]*\][ \t]*(?:\n[ \t]*)?)?<pasted_content(?:\s[^>]*)?>/i;
+const PASTED_TAG_SCAN_RE = /<(\/?)pasted_content(?:\s[^>]*)?>/gi;
+const LEADING_IMAGE_MARKS_RE = /^(?:[ \t]*\[Image #\d+\][ \t]*(?:\n[ \t]*)?)+/;
+const TRAILING_IMAGE_MARKS_RE = /(?:\n?[ \t]*\[Image #\d+\][ \t]*)+$/;
+const PASTED_ECHO_DEDUP_WINDOW_MS = 10 * 60_000;
+const ATTACHMENT_ECHO_DEDUP_WINDOW_MS = 2 * 60_000;
+const ECHO_DEDUP_CLOCK_SKEW_MS = 5_000;
+
+/**
+ * Unwraps a string consisting solely of one or more balanced `<pasted_content ...>...</pasted_content>`
+ * CLI bracketed-paste wrappers (optionally preceded by `[Pasted text #N ...]`), leaving inner prose,
+ * fenced code blocks, inline code, unclosed tags, or mixed text untouched.
+ */
+function unwrapBalancedPastedBlocks(input: string): { text: string; stripped: boolean } {
+  let current = input.trim();
+  let stripped = false;
+
+  for (let pass = 0; pass < 8; pass++) {
+    if (!current || !PASTED_OPEN_AT_START_RE.test(current)) break;
+
+    let pos = 0;
+    const segments: string[] = [];
+    let ok = true;
+
+    while (pos < current.length) {
+      while (pos < current.length && /\s/.test(current[pos])) pos++;
+      if (pos >= current.length) break;
+
+      const openMatch = PASTED_OPEN_AT_START_RE.exec(current.slice(pos));
+      if (!openMatch) {
+        ok = false;
+        break;
+      }
+
+      const contentStart = pos + openMatch[0].length;
+      PASTED_TAG_SCAN_RE.lastIndex = contentStart;
+      let depth = 1;
+      let closeStart = -1;
+      let closeEnd = -1;
+      let tagMatch: RegExpExecArray | null;
+      while ((tagMatch = PASTED_TAG_SCAN_RE.exec(current)) !== null) {
+        if (tagMatch[1] === '/') {
+          depth -= 1;
+          if (depth === 0) {
+            closeStart = tagMatch.index;
+            closeEnd = tagMatch.index + tagMatch[0].length;
+            break;
+          }
+        } else {
+          depth += 1;
+        }
+      }
+
+      if (depth !== 0 || closeStart < 0) {
+        ok = false;
+        break;
+      }
+
+      segments.push(current.slice(contentStart, closeStart).trim());
+      pos = closeEnd;
+    }
+
+    if (!ok || !segments.length) break;
+    stripped = true;
+    const next = segments.filter(Boolean).join('\n');
+    if (next === current) break;
+    current = next;
+  }
+
+  return { text: current, stripped };
+}
+
+/**
+ * Strips outermost `<pasted_content ...>...</pasted_content>` wrappers while also handling
+ * leading/trailing `[Image #N]` markers or trailing absolute attachment path lines that a CLI
+ * may place outside the paste wrapper.
+ */
+function stripPastedContentWrapper(raw: string): { text: string; stripped: boolean } {
+  const trimmed = raw.trim();
+  if (!trimmed || !/<pasted_content(?:\s|>)/i.test(trimmed)) {
+    return { text: trimmed, stripped: false };
+  }
+
+  const direct = unwrapBalancedPastedBlocks(trimmed);
+  if (direct.stripped) return direct;
+
+  let core = trimmed;
+  let leadImages = '';
+  const leadMatch = LEADING_IMAGE_MARKS_RE.exec(core);
+  if (leadMatch) {
+    leadImages = leadMatch[0];
+    core = core.slice(leadMatch[0].length).trimStart();
+  }
+
+  let fileSuffix = '';
+  const lines = core.split('\n');
+  let cut = lines.length;
+  while (cut > 0 && isAbsoluteAttachmentPath(lines[cut - 1])) cut--;
+  if (cut < lines.length && cut > 0) {
+    const trailingPaths = lines.slice(cut).join('\n');
+    let bodyEnd = cut;
+    let hadBlankLine = false;
+    while (bodyEnd > 0 && !lines[bodyEnd - 1].trim()) {
+      bodyEnd--;
+      hadBlankLine = true;
+    }
+    if (bodyEnd > 0) {
+      core = lines.slice(0, bodyEnd).join('\n').trimEnd();
+      fileSuffix = `${hadBlankLine ? '\n\n' : '\n'}${trailingPaths}`;
+    }
+  }
+
+  let trailImages = '';
+  const trailMatch = TRAILING_IMAGE_MARKS_RE.exec(core);
+  if (trailMatch) {
+    trailImages = trailMatch[0];
+    core = core.slice(0, trailMatch.index).trimEnd();
+  }
+
+  const inner = unwrapBalancedPastedBlocks(core);
+  if (!inner.stripped) return { text: trimmed, stripped: false };
+
+  let rebuilt = inner.text;
+  if (leadImages) {
+    rebuilt = rebuilt ? `${leadImages}${rebuilt}` : leadImages.trim();
+  }
+  if (trailImages) {
+    rebuilt = rebuilt ? `${rebuilt}${trailImages}` : trailImages.trim();
+  }
+  if (fileSuffix) {
+    rebuilt = rebuilt ? `${rebuilt}${fileSuffix}` : fileSuffix.trim();
+  }
+  return { text: rebuilt.trim(), stripped: true };
+}
 
 /**
  * Returns true when the entire trimmed message consists solely of one or more complete
@@ -673,29 +824,80 @@ export function isInternalHcNotification(raw?: string | null): boolean {
   return count > 0;
 }
 
+function inspectUserMessageEnvelope(raw?: string | null): { text: string; hadPastedWrapper: boolean } {
+  let text = String(raw ?? '').replace(/\r\n?/g, '\n');
+  if (!text.trim()) return { text: '', hadPastedWrapper: false };
+
+  text = text.replace(INTERNAL_PM_PROTOCOL_TAIL_RE, '');
+  text = stripEmbeddedEnvAnchors(text);
+
+  const unwrapped = stripPastedContentWrapper(text);
+  text = unwrapped.text;
+  if (unwrapped.stripped && text) {
+    text = text.replace(INTERNAL_PM_PROTOCOL_TAIL_RE, '');
+    text = stripEmbeddedEnvAnchors(text);
+  }
+
+  const trimmed = text.trim();
+  if (isInternalHcNotification(trimmed)) {
+    return { text: '', hadPastedWrapper: unwrapped.stripped };
+  }
+  return { text: trimmed, hadPastedWrapper: unwrapped.stripped };
+}
+
 /**
- * Defensively strips leaked internal protocol headers from a user message before display or matching:
+ * Defensively strips leaked internal protocol headers and CLI paste wrappers from a user message
+ * before display or matching:
  * 1. Leading, inline, or trailing `#env_<hex>_<hex>` anchor markers (preserving a single newline separator
  *    when two queued user messages were glued together with an inline `#env_...` anchor).
  * 2. Inline or trailing internal `pm.py` protocol injection blocks carrying a real `#env_<hex>_<hex>` anchor
  *    (such as `[from pm.py supervisor #env_...]` or `[from pm.py deliver] ... #env_...`), including when
  *    concatenated directly onto user text without a newline.
- * 3. Standalone internal terminal notifications wrapped entirely in `<hc>...</hc>` or `<hc ...>...</hc>`.
+ * 3. Outermost CLI bracketed-paste wrappers (`<pasted_content ...>...</pasted_content>`), including when
+ *    accompanied by `[Pasted text #N ...]`, `[Image #N]`, or trailing attachment path lines.
+ * 4. Standalone internal terminal notifications wrapped entirely in `<hc>...</hc>` or `<hc ...>...</hc>`.
  *
- * Normal user bracket text (e.g. `[TODO]`, `[方括号]`), prose mentioning literal `[from pm.py supervisor]`
- * or `<hc>`, and non-anchor `#env_...` tokens are left untouched.
+ * Normal user bracket text (e.g. `[TODO]`, `[方括号]`), prose or code blocks mentioning literal
+ * `[from pm.py supervisor]`, `<hc>`, or `<pasted_content>`, and non-anchor `#env_...` tokens are left untouched.
  * Returns `''` when the entire message was an internal protocol injection or `<hc>` notification.
  */
 export function stripUserMessageEnvelope(raw?: string | null): string {
-  let text = String(raw ?? '').replace(/\r\n?/g, '\n');
-  if (!text.trim()) return '';
+  return inspectUserMessageEnvelope(raw).text;
+}
 
-  text = text.replace(INTERNAL_PM_PROTOCOL_TAIL_RE, '');
-  text = stripEmbeddedEnvAnchors(text);
+function isDuplicateLoggedUserEcho(
+  prev: UserMessageBlock,
+  cur: {
+    rawText?: string | null;
+    sanitized: string;
+    hadPastedWrapper: boolean;
+    explicitIds: string[];
+    files: string[];
+    atMs?: number;
+  },
+): boolean {
+  const prevId = prev.msgId ? String(prev.msgId) : '';
+  const sameCausalId = Boolean(prevId && cur.explicitIds.length > 0 && cur.explicitIds.includes(prevId));
+  if (prevId && cur.explicitIds.length > 0 && !sameCausalId) return false;
 
-  const trimmed = text.trim();
-  if (isInternalHcNotification(trimmed)) return '';
-  return trimmed;
+  const isUntagged = cur.explicitIds.length === 0;
+  const isAttachmentStrippedEcho =
+    isUntagged &&
+    Boolean(prevId) &&
+    prev.files.length > 0 &&
+    (cur.files.length === 0 || /\[Image #\d+\]/.test(cur.sanitized));
+
+  if (!sameCausalId && !(isUntagged && cur.hadPastedWrapper) && !isAttachmentStrippedEcho) {
+    return false;
+  }
+
+  if (!sameCausalId && prev.atMs && cur.atMs) {
+    const delta = cur.atMs - prev.atMs;
+    const maxWindowMs = cur.hadPastedWrapper ? PASTED_ECHO_DEDUP_WINDOW_MS : ATTACHMENT_ECHO_DEDUP_WINDOW_MS;
+    if (delta < -ECHO_DEDUP_CLOCK_SKEW_MS || delta > maxWindowMs) return false;
+  }
+
+  return sameMessage(cur.rawText, prev.rawText);
 }
 
 function withoutImageMarks(message: string): string {
@@ -2349,17 +2551,77 @@ export function timeline(
   const numOf = (id: string, ev?: LedgerEvent) =>
     taskNumber(byId.get(id)) ?? taskNumber(ev) ?? taskNumber(opts.taskNumbers?.[id]);
 
+  const minuteOf = (at?: string) => String(at ?? '').slice(0, 16);
   const newestThreadEv = new Map<string, LedgerEvent>();
+  const blockedEvTextsBeforeLatest = new Map<string, Set<string>>();
+  const sawBlockedBeforeLatest = new Set<string>();
+  const pendingBlockedTexts = new Map<string, Set<string>>();
   for (const e of events) {
-    if ((e.type ?? e.kind) === 'thread' && e.task) newestThreadEv.set(e.task, e);
+    if ((e.type ?? e.kind) !== 'thread' || !e.task) continue;
+    const tid = threadFor(foldedTasks, e.task);
+    const st = String(e.status ?? '').trim();
+    if (st === 'blocked') {
+      const texts = pendingBlockedTexts.get(tid) ?? new Set<string>();
+      const cleaned = cleanTaskLog(e.text).text;
+      if (cleaned) texts.add(cleaned);
+      if (typeof e.text === 'string' && e.text.trim()) texts.add(e.text.trim());
+      pendingBlockedTexts.set(tid, texts);
+    } else if (st && pendingBlockedTexts.has(tid)) {
+      sawBlockedBeforeLatest.add(tid);
+      blockedEvTextsBeforeLatest.set(tid, new Set(pendingBlockedTexts.get(tid)!));
+    }
+    newestThreadEv.set(e.task, e);
+    if (tid !== e.task) newestThreadEv.set(tid, e);
   }
+
+  const resolveTaskStatus = (
+    resolvedId: string,
+    tk: TaskRecord | undefined,
+    last: LedgerEvent,
+  ): string => {
+    const tkStatus = String(tk?.status ?? '');
+    const lastStatus = String(last.status ?? '').trim();
+    if (!tkStatus) return lastStatus;
+    if (tkStatus !== 'blocked' || !lastStatus || lastStatus === 'blocked') return tkStatus;
+
+    // `conversation.jsonl` can reflect a transition out of `blocked` (e.g. `paused`, `in_progress`,
+    // `review`, `done`) before the global `pm.py state` snapshot refreshes.
+    const lastMin = minuteOf(last.at ?? last.ts);
+    const tkUpdatedMin = minuteOf(tk?.updated);
+    const tkAskedMin = minuteOf(
+      (tk as Record<string, unknown> | undefined)?.asked_at as string | undefined,
+    );
+
+    if (tkAskedMin && lastMin && lastMin < tkAskedMin) {
+      return tkStatus;
+    }
+    if (tkUpdatedMin && lastMin && lastMin > tkUpdatedMin) {
+      return lastStatus;
+    }
+    if (sawBlockedBeforeLatest.has(resolvedId)) {
+      if (tkUpdatedMin && lastMin && lastMin < tkUpdatedMin) {
+        return tkStatus;
+      }
+      const rawLatest = typeof tk?.latest === 'string' ? tk.latest.trim() : '';
+      const cleanLatest = cleanTaskLog(rawLatest).text;
+      const latestIsBlocked = /\bstatus\s*=\s*blocked\b/.test(rawLatest);
+      if (latestIsBlocked && cleanLatest) {
+        const seenTexts = blockedEvTextsBeforeLatest.get(resolvedId);
+        if (seenTexts && seenTexts.size > 0 && !seenTexts.has(cleanLatest) && !seenTexts.has(rawLatest)) {
+          return tkStatus;
+        }
+      }
+      return lastStatus;
+    }
+    return tkStatus;
+  };
 
   const nowTask = (rawId: string): ThreadSpawnRow => {
     const resolvedId = threadFor(foldedTasks, rawId);
     const tk = byId.get(resolvedId) ?? byId.get(rawId);
-    const last = newestThreadEv.get(rawId) || ({} as LedgerEvent);
+    const last = newestThreadEv.get(resolvedId) ?? newestThreadEv.get(rawId) ?? ({} as LedgerEvent);
     const num = numOf(resolvedId, last);
-    const status = String(tk?.status ?? last.status ?? '');
+    const status = resolveTaskStatus(resolvedId, tk, last);
     const cleanup = Boolean(tk?.cleanup);
     const offline = disconnected({ ...tk, status });
     const answered = !cleanup && status === 'blocked' && Boolean(tk?.answered);
@@ -2410,7 +2672,6 @@ export function timeline(
   }
   const incidentsByKey = new Map<string, IncidentMeta>();
 
-  const minuteOf = (at?: string) => String(at ?? '').slice(0, 16);
   const askedAtOf = (id: string) => String((byId.get(id) as Record<string, unknown> | undefined)?.asked_at ?? '');
   const isAskingEvent = (e: LedgerEvent, was?: string): boolean =>
     e.status === 'blocked' &&
@@ -2596,20 +2857,50 @@ export function timeline(
 
     if (type === 'user' || type === 'pm') {
       if (type === 'user') {
-        const sanitized = stripUserMessageEnvelope(e.text);
+        const { text: sanitized, hadPastedWrapper } = inspectUserMessageEnvelope(e.text);
         if (!squash(sanitized)) continue;
+
+        const id = e.msg_id || e.client_msg_id;
+        const explicitIds = Array.isArray(e.msg_ids) && e.msg_ids.length
+          ? e.msg_ids.map(String)
+          : id ? [String(id)] : [];
+        const rawSaid = withoutImageMarks(sanitized).trim() || sanitized;
+        const { text: withoutFiles, files } = splitMessageAttachments(rawSaid);
+        const curAtMs = eventAtMsOf(e);
+
+        let prevIdx = flat.length - 1;
+        while (prevIdx >= 0 && flat[prevIdx].kind === 'day') prevIdx--;
+        const prevBlock = prevIdx >= 0 ? flat[prevIdx] : undefined;
+        if (
+          prevBlock?.kind === 'user' &&
+          !prevBlock.pending &&
+          !prevBlock.key.startsWith('pending:') &&
+          isDuplicateLoggedUserEcho(prevBlock, {
+            rawText: e.text,
+            sanitized,
+            hadPastedWrapper,
+            explicitIds,
+            files,
+            atMs: curAtMs,
+          })
+        ) {
+          if (!prevBlock.files.length && files.length) {
+            prevBlock.files = files;
+          }
+          continue;
+        }
+
         flushPendingBefore(e);
         ensureDay(eventDayOf(e));
 
-        const id = e.msg_id || e.client_msg_id;
-        const ids = Array.isArray(e.msg_ids) && e.msg_ids.length ? e.msg_ids.map(String)
-          : id ? [String(id)] : currentEchoIds.get(e) ?? opts.legacyIdsByKey?.get(legacyKeys?.get(ei) ?? '') ?? [];
+        const ids = explicitIds.length
+          ? explicitIds
+          : currentEchoIds.get(e) ?? opts.legacyIdsByKey?.get(legacyKeys?.get(ei) ?? '') ?? [];
         const stages = ids.map(id => opts.deliveryById?.get(id));
         // A coalesced row is read only once every message in it was consumed.
         const deliveryStage = stages.includes('pmEndpointGone') ? 'pmEndpointGone'
           : stages.find(stage => stage && stage !== 'pmRead') ??
             (stages.length && stages.every(stage => stage === 'pmRead') ? 'pmRead' : undefined);
-        const rawSaid = withoutImageMarks(sanitized).trim() || sanitized;
         const words = squash(rawSaid);
         let hitCard: QuestionCardPart | null = null;
         let hitOptIdx = -1;
@@ -2632,13 +2923,12 @@ export function timeline(
           if (named) answers = named.key;
         }
 
-        const { text: withoutFiles, files } = splitMessageAttachments(rawSaid);
         const { text: cleanBody, quotes } = splitQuotedMessage(withoutFiles);
         flat.push({
           kind: 'user',
           key: makeKey(e, 'user'),
           at: String(e.at ?? e.ts ?? ''),
-          atMs: eventAtMsOf(e),
+          atMs: curAtMs,
           rawText: sanitized,
           text: cleanBody,
           quotes,
@@ -2937,15 +3227,7 @@ export function timeline(
           const offered = (Array.isArray(e.options) ? e.options : [])
             .map((opt, idx) => [squash(opt), squash(Array.isArray(e.option_notes) ? e.option_notes[idx] : '')] as const)
             .filter(([opt]) => Boolean(opt));
-          const recIdx =
-            typeof e.recommended_index === 'number' &&
-            Number.isInteger(e.recommended_index) &&
-            e.recommended_index >= 0 &&
-            e.recommended_index < offered.length
-              ? e.recommended_index
-              : Boolean(e.recommended) && offered.length > 0
-                ? 0
-                : -1;
+          const recIdx = resolveRecommendedIndex(e.recommended, e.recommended_index, offered.length);
           const qText = cleanTaskLog(e.text).text;
           const qCard: QuestionCardPart = {
             kind: 'question',
@@ -2976,7 +3258,7 @@ export function timeline(
         const offered = (Array.isArray(e.options) ? e.options : [])
           .map((opt, idx) => [squash(opt), squash(Array.isArray(e.option_notes) ? e.option_notes[idx] : '')] as const)
           .filter(([opt]) => Boolean(opt));
-        const recIdx = Boolean(e.recommended) && offered.length > 0 ? 0 : -1;
+        const recIdx = resolveRecommendedIndex(e.recommended, e.recommended_index, offered.length);
         const qText = cleanTaskLog(e.text).text;
         const qCard: QuestionCardPart = {
           kind: 'question',
@@ -2993,7 +3275,7 @@ export function timeline(
           notes: offered.map(([, why]) => why),
           recommended: recIdx >= 0,
           recommendedIndex: recIdx,
-          open: !cur || cur.status === 'blocked',
+          open: false,
           chosen: -1,
           links: parseInlineLinks(qText, foldedTasks, refCtx),
         };
@@ -3003,14 +3285,17 @@ export function timeline(
     }
   }
 
-  // Only a task's newest question (while the task is still blocked) is open for answering
+  // Only a task's newest question (while the task is still blocked and not cleanup) is open for answering
   const seenOpenQuestionForTask = new Set<string>();
   for (let i = flat.length - 1; i >= 0; i--) {
     const it = flat[i];
     if (it.kind !== 'question' || seenOpenQuestionForTask.has(it.task)) continue;
     seenOpenQuestionForTask.add(it.task);
     if (byId.has(it.task) || newestThreadEv.has(it.task)) {
-      it.open = nowTask(it.task).status === 'blocked';
+      const cur = nowTask(it.task);
+      it.open = cur.status === 'blocked' && !cur.cleanup;
+    } else {
+      it.open = true;
     }
   }
 
@@ -3295,6 +3580,119 @@ function computeAnsweredFromFlat(items: FlatAnswerInput[]): Set<string> {
   return out;
 }
 
+const TIMELINE_BLOCK_ONLY_KINDS = new Set([
+  'day',
+  'turn',
+  'typing',
+  'incident',
+  'system_notice',
+]);
+
+function isTimelineBlockList(list: unknown[]): list is TimelineBlock[] {
+  return list.some((x) => {
+    if (!x || typeof x !== 'object') return false;
+    const rec = x as Record<string, unknown>;
+    if ('parts' in rec || 'rawText' in rec) return true;
+    if ('type' in rec) return false;
+    const kind = String(rec.kind ?? '');
+    if (TIMELINE_BLOCK_ONLY_KINDS.has(kind)) return true;
+    return kind === 'reminder' && 'failedCards' in rec;
+  });
+}
+
+function matchPendingAnsweredFromBlocks(
+  blocks: TimelineBlock[],
+  pending: PendingMessage[],
+  tasks: TaskRecord[],
+): Set<string> {
+  const out = new Set<string>();
+  if (!pending.length) return out;
+  const openQuestions: QuestionCardPart[] = [];
+  for (const b of blocks) {
+    if (b.kind !== 'turn') continue;
+    for (const act of b.activities) {
+      if (act.kind === 'question' && act.open) openQuestions.push(act);
+    }
+  }
+  const folded = foldReviews(tasks);
+  for (const p of pending) {
+    if (!p || p.status === 'failed' || p.failed || p.error) continue;
+    const qKey = p.questionKey || p.question || '';
+    if (qKey) {
+      if (qKey.startsWith(ASK_PREFIX)) {
+        out.add(qKey.slice(ASK_PREFIX.length));
+        continue;
+      }
+      const byKey = openQuestions.find((q) => q.key === qKey);
+      if (byKey) {
+        out.add(byKey.task);
+        continue;
+      }
+    }
+    const words = squash(p.text);
+    if (!words) continue;
+    let matched = false;
+    for (let i = openQuestions.length - 1; i >= 0; i--) {
+      const q = openQuestions[i];
+      if (q.title && words.startsWith(squash(answerText(q.title, '')))) {
+        out.add(q.task);
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      for (let i = folded.length - 1; i >= 0; i--) {
+        const tk = folded[i];
+        if (
+          tk?.id &&
+          tk.status === 'blocked' &&
+          !tk.cleanup &&
+          tk.title &&
+          words.startsWith(squash(answerText(tk.title, '')))
+        ) {
+          out.add(tk.id);
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Extracts task IDs whose conversation timeline already reflects a transition out of `blocked`
+ * (e.g. `paused`, `in_progress`, `review`, `done`, `merged`, `abandoned`) so bell counts and
+ * stops clear immediately even before `pm.py state` refreshes.
+ */
+export function resolvedTasksFromBlocks(blocks: TimelineBlock[] = []): Set<string> {
+  const resolved = new Set<string>();
+  const questionTasks = new Set<string>();
+  const openQuestionTasks = new Set<string>();
+
+  for (const b of Array.isArray(blocks) ? blocks : []) {
+    if (b.kind !== 'turn') continue;
+    for (const act of b.activities) {
+      if (act.kind === 'threads') {
+        for (const r of act.rows) {
+          if (r.task && r.status && r.status !== 'blocked') {
+            resolved.add(r.task);
+          }
+        }
+      } else if (act.kind === 'question' && act.task) {
+        questionTasks.add(act.task);
+        if (act.open) openQuestionTasks.add(act.task);
+      }
+    }
+  }
+
+  for (const taskId of questionTasks) {
+    if (!openQuestionTasks.has(taskId)) {
+      resolved.add(taskId);
+    }
+  }
+  return resolved;
+}
+
 /**
  * Computes the set of blocked task IDs that the user has optimistically or durably answered
  * (either via clicking a quick option or sending a message prefixed with `【<task title>】`).
@@ -3306,16 +3704,11 @@ export function answeredTasks(
   tasks: TaskRecord[] = [],
 ): Set<string> {
   const list = Array.isArray(eventsOrBlocks) ? eventsOrBlocks : [];
-  const looksLikeBlocks = list.some(
-    (x) => x && typeof x === 'object' && ('parts' in x || (x as { kind?: string }).kind === 'day' || 'rawText' in x),
-  );
-
-  let blocks: TimelineBlock[];
-  if (looksLikeBlocks && !pending.length) {
-    blocks = list as TimelineBlock[];
-  } else {
-    blocks = timeline(list as LedgerEvent[], tasks, null, { pending });
-  }
+  const pendingList = Array.isArray(pending) ? pending : [];
+  const alreadyBlocks = isTimelineBlockList(list);
+  const blocks: TimelineBlock[] = alreadyBlocks
+    ? list
+    : timeline(list as LedgerEvent[], tasks, null, { pending: pendingList });
 
   const flatForCheck: FlatAnswerInput[] = [];
   for (const b of blocks) {
@@ -3324,7 +3717,13 @@ export function answeredTasks(
       for (const a of b.activities) flatForCheck.push(a);
     }
   }
-  return computeAnsweredFromFlat(flatForCheck);
+  const out = computeAnsweredFromFlat(flatForCheck);
+  if (alreadyBlocks && pendingList.length) {
+    for (const id of matchPendingAnsweredFromBlocks(blocks, pendingList, tasks)) {
+      out.add(id);
+    }
+  }
+  return out;
 }
 
 export function markAnswered<T extends TaskRecord>(tasks: T[] = [], answered: Set<string>): T[] {
@@ -3332,6 +3731,27 @@ export function markAnswered<T extends TaskRecord>(tasks: T[] = [], answered: Se
   return tasks.map((tk) =>
     tk?.status === 'blocked' && !tk.answered && answered.has(tk.id) ? { ...tk, answered: true } : tk,
   );
+}
+
+function markSettled<T extends TaskRecord>(
+  tasks: T[] = [],
+  answered: Set<string>,
+  resolved: Set<string>,
+): T[] {
+  if (!answered.size && !resolved.size) return tasks;
+  return tasks.map((tk) => {
+    if (!tk) return tk;
+    const isResolved =
+      resolved.has(tk.id) ||
+      (typeof tk.review_of === 'string' && Boolean(tk.review_of) && resolved.has(tk.review_of));
+    if (isResolved && tk.status === 'blocked') {
+      return { ...tk, status: 'paused', answered: true };
+    }
+    if (tk.status === 'blocked' && !tk.answered && answered.has(tk.id)) {
+      return { ...tk, answered: true };
+    }
+    return tk;
+  });
 }
 
 export function waitingCount(pm: PmRecord | string | null | undefined, tasks: TaskRecord[] = []): number {
@@ -3365,38 +3785,54 @@ export function bellStops(
   pm: PmRecord | string | null = null,
   pending: PendingMessage[] = [],
 ): BellStop[] {
-  const isBlocks = (eventsOrBlocks as TimelineBlock[]).some(
-    (x) => x && typeof x === 'object' && ('parts' in x || 'rawText' in x),
-  );
-  const blocks: TimelineBlock[] = isBlocks
-    ? (eventsOrBlocks as TimelineBlock[])
-    : timeline(eventsOrBlocks as LedgerEvent[], tasks, pm, { pending });
+  const list = Array.isArray(eventsOrBlocks) ? eventsOrBlocks : [];
+  const pendingList = Array.isArray(pending) ? pending : [];
+  const blocks: TimelineBlock[] = isTimelineBlockList(list)
+    ? list
+    : timeline(list as LedgerEvent[], tasks, pm, { pending: pendingList });
+
+  const answered = answeredTasks(blocks, pendingList, tasks);
+  const resolved = resolvedTasksFromBlocks(blocks);
+  const raw = Array.isArray(tasks) ? tasks : [];
+  const folded = foldReviews(markSettled(raw, answered, resolved));
+  const byId = new Map(folded.map((tk) => [tk.id, tk]));
 
   const openQuestions: Array<{ q: QuestionCardPart; blockKey: string }> = [];
   const askedTasks = new Set<string>();
-  for (const b of blocks) {
+  const seenCardTasks = new Set<string>();
+  for (let bi = blocks.length - 1; bi >= 0; bi--) {
+    const b = blocks[bi];
     if (b.kind !== 'turn') continue;
-    for (const act of b.activities) {
+    for (let ai = b.activities.length - 1; ai >= 0; ai--) {
+      const act = b.activities[ai];
       if (act.kind === 'question' && act.open) {
         askedTasks.add(act.task);
-        if (!act.answered && act.chosen < 0) {
+        const tk = byId.get(act.task);
+        const stillWaiting = !tk || (tk.status === 'blocked' && !tk.answered && !tk.cleanup);
+        if (
+          stillWaiting &&
+          !act.answered &&
+          act.chosen < 0 &&
+          !answered.has(act.task) &&
+          !resolved.has(act.task) &&
+          !seenCardTasks.has(act.task)
+        ) {
+          seenCardTasks.add(act.task);
           openQuestions.push({ q: act, blockKey: b.key });
         }
       }
     }
   }
 
-  // Newest open unanswered question cards first
-  const cardStops: BellStop[] = openQuestions.reverse().map(({ q, blockKey }) => ({
+  // Newest open unanswered question cards first (already collected newest -> oldest)
+  const cardStops: BellStop[] = openQuestions.map(({ q, blockKey }) => ({
     key: q.key,
     kind: 'question',
     task: q.task,
     blockKey,
   }));
 
-  const answered = answeredTasks(blocks);
   const pmName = typeof pm === 'string' ? pm : pm?.name;
-  const folded = foldReviews(tasks);
   const threadStops: BellStop[] = folded
     .filter(
       (tk) =>
@@ -3405,7 +3841,8 @@ export function bellStops(
         !tk.cleanup &&
         (!pmName || tk.pm === pmName) &&
         !askedTasks.has(tk.id) &&
-        !answered.has(tk.id),
+        !answered.has(tk.id) &&
+        !resolved.has(tk.id),
     )
     .map((tk) => ({
       key: `thread:${tk.id}`,
@@ -3425,20 +3862,32 @@ export function bellCount(
 ): number {
   const raw = Array.isArray(tasks) ? tasks : [];
   const folded = foldReviews(raw);
-  const base = waitingCount(pm, folded);
-  const answered =
-    answeredOrEvents instanceof Set
-      ? answeredOrEvents
-      : Array.isArray(answeredOrEvents)
-        ? answeredTasks(answeredOrEvents, pending, raw)
-        : new Set<string>();
-
-  if (!answered.size) return base;
   const pmName = typeof pm === 'string' ? pm : pm?.name;
-  const before = folded.filter((tk) => (!pmName || tk.pm === pmName) && tk.status === 'blocked' && !tk.answered).length;
-  const after = foldReviews(markAnswered(raw, answered)).filter(
-    (tk) => (!pmName || tk.pm === pmName) && tk.status === 'blocked' && !tk.answered,
-  ).length;
+  const projectFolded = folded.filter((tk) => !pmName || tk.pm === pmName);
+  const isWaitingTask = (tk: TaskRecord) =>
+    (!pmName || tk.pm === pmName) && tk.status === 'blocked' && !tk.answered && !tk.cleanup;
+
+  let answered = new Set<string>();
+  let resolved = new Set<string>();
+  if (answeredOrEvents instanceof Set) {
+    answered = answeredOrEvents;
+  } else if (Array.isArray(answeredOrEvents) && answeredOrEvents.length > 0) {
+    const blocks: TimelineBlock[] = isTimelineBlockList(answeredOrEvents)
+      ? answeredOrEvents
+      : timeline(answeredOrEvents as LedgerEvent[], raw, pm ?? null, { pending });
+    answered = answeredTasks(blocks, pending, raw);
+    resolved = resolvedTasksFromBlocks(blocks);
+  }
+
+  if (projectFolded.length > 0) {
+    const settledTasks = answered.size || resolved.size ? markSettled(raw, answered, resolved) : raw;
+    return foldReviews(settledTasks).filter(isWaitingTask).length;
+  }
+
+  const base = waitingCount(pm, folded);
+  if (!answered.size && !resolved.size) return base;
+  const before = folded.filter(isWaitingTask).length;
+  const after = foldReviews(markSettled(raw, answered, resolved)).filter(isWaitingTask).length;
   return Math.max(0, base - Math.max(0, before - after));
 }
 
@@ -3462,6 +3911,7 @@ export function bellNext(
 export function threadQuestion(
   task?: TaskRecord | null,
   blocks: TimelineBlock[] = [],
+  events: LedgerEvent[] = [],
 ): {
   key: string;
   title: string;
@@ -3473,12 +3923,15 @@ export function threadQuestion(
 } | null {
   if (!task?.id || task.status !== 'blocked' || task.answered || task.cleanup) return null;
 
+  const taskIds = new Set<string>([task.id]);
+  if (task.sourceId) taskIds.add(task.sourceId);
+
   for (let bi = blocks.length - 1; bi >= 0; bi--) {
     const b = blocks[bi];
     if (b.kind !== 'turn') continue;
     for (let ai = b.activities.length - 1; ai >= 0; ai--) {
       const act = b.activities[ai];
-      if (act.kind === 'question' && act.task === task.id && act.open) {
+      if (act.kind === 'question' && taskIds.has(act.task) && act.open) {
         if (act.answered || act.chosen >= 0) return null;
         return {
           key: act.key,
@@ -3493,6 +3946,47 @@ export function threadQuestion(
     }
   }
 
+  // Fallback to raw project conversation events when `blocks` is empty and `pm state`
+  // did not include `options`/`option_notes`/`recommended` on the task record.
+  const taskHasOptions =
+    Array.isArray(task.options) && task.options.some((o) => Boolean(squash(o)));
+  if (!taskHasOptions && Array.isArray(events) && events.length > 0) {
+    for (let ei = events.length - 1; ei >= 0; ei--) {
+      const ev = events[ei];
+      if (!ev) continue;
+      const type = ev.type ?? ev.kind;
+      if (type !== 'thread' && type !== 'question') continue;
+      const evTask = String(ev.task ?? '').trim();
+      if (!evTask || !taskIds.has(evTask)) continue;
+      if (type === 'thread' && ev.status && ev.status !== 'blocked') {
+        // Stop at the latest non-blocked transition so stale options from earlier rounds never leak.
+        break;
+      }
+      if (type === 'question' || ev.status === 'blocked') {
+        const offeredFromEv = (Array.isArray(ev.options) ? ev.options : [])
+          .map((o, idx) => [squash(o), squash(Array.isArray(ev.option_notes) ? ev.option_notes[idx] : '')] as const)
+          .filter(([o]) => Boolean(o));
+        const evText = cleanTaskLog(ev.text).text;
+        if (offeredFromEv.length > 0 || asksAgain(ev) || type === 'question') {
+          const recIdx = resolveRecommendedIndex(ev.recommended, ev.recommended_index, offeredFromEv.length);
+          const fallbackLatest = cleanTaskLog(typeof task.latest === 'string' ? task.latest : '').text;
+          return {
+            key: askKey(task.id),
+            title: String(task.title || ev.title || task.id),
+            text: evText || fallbackLatest,
+            options: offeredFromEv.map(([o]) => o),
+            optionNotes: offeredFromEv.map(([, why]) => why),
+            recommended: recIdx >= 0,
+            recommendedIndex: recIdx,
+          };
+        }
+        // Stop at the newest blocked event even when it carries neither options nor
+        // `status=blocked` text, so stale options from an earlier blocked event never leak.
+        break;
+      }
+    }
+  }
+
   const log = Array.isArray(task.log) ? task.log : [];
   const askingEntry = [...log]
     .reverse()
@@ -3503,7 +3997,7 @@ export function threadQuestion(
   const offered = (Array.isArray(task.options) ? task.options : [])
     .map((o, idx) => [squash(o), squash(Array.isArray(task.option_notes) ? task.option_notes[idx] : '')] as const)
     .filter(([o]) => Boolean(o));
-  const recIdx = Boolean(task.recommended) && offered.length > 0 ? 0 : -1;
+  const recIdx = resolveRecommendedIndex(task.recommended, task.recommended_index, offered.length);
 
   return {
     key: askKey(task.id),
@@ -3514,6 +4008,134 @@ export function threadQuestion(
     recommended: recIdx >= 0,
     recommendedIndex: recIdx,
   };
+}
+
+const QUESTION_PROMPT_LEAD_RE =
+  /^(?:please\s+(?:confirm|choose|select|pick|decide|specify|let\s+me\s+know|tell|provide|reply)\b|which\b|what\b|should\b|would\b|could\b|do\s+you\b|can\s+you\b|confirm\b|choose\b|pick\b|select\b|请(?:确认|选择|拍板|告知|说明|决定|指定|补充|回复|选)|需要你(?:确认|选择|拍板|决定|提供|回复)?|是否|你(?:希望|想|倾向|更倾向|要)|请问|下一步)/i;
+
+const QUESTION_PROMPT_TAIL_RE = /[?？:：]\s*$/;
+const MARKDOWN_NON_PROSE_LINE_RE = /^\s*(?:[-*+]|\d+[.)]|#{1,6}\s|>|\||```|~~~)/;
+
+function isQuestionPromptCandidate(text: string, maxLen: number): boolean {
+  const s = text.trim();
+  if (s.length < 4 || s.length > maxLen) return false;
+  if (MARKDOWN_NON_PROSE_LINE_RE.test(s)) return false;
+  return QUESTION_PROMPT_TAIL_RE.test(s) || QUESTION_PROMPT_LEAD_RE.test(s);
+}
+
+/**
+ * Splits a question card's body text into optional background `context` and a
+ * prominent core `prompt` sentence/paragraph, without dropping or mutating text.
+ */
+export function splitQuestionPrompt(rawText?: string | null): {
+  context: string;
+  prompt: string;
+} {
+  const trimmed = String(rawText ?? '').trim();
+  if (!trimmed) return { context: '', prompt: '' };
+
+  // 1. Multi-paragraph split (respecting fenced code blocks)
+  const lines = trimmed.split('\n');
+  const blocks: string[] = [];
+  let buf: string[] = [];
+  let inFence = false;
+  for (const line of lines) {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      inFence = !inFence;
+      buf.push(line);
+      continue;
+    }
+    if (!inFence && line.trim() === '') {
+      if (buf.length > 0) {
+        blocks.push(buf.join('\n').trim());
+        buf = [];
+      }
+      continue;
+    }
+    buf.push(line);
+  }
+  if (buf.length > 0) blocks.push(buf.join('\n').trim());
+
+  if (blocks.length >= 2) {
+    const lastBlock = blocks[blocks.length - 1];
+    if (!lastBlock.includes('\n') && isQuestionPromptCandidate(lastBlock, 240)) {
+      const ctx = blocks.slice(0, -1).join('\n\n').trim();
+      if (ctx.length >= 12) {
+        return { context: ctx, prompt: lastBlock };
+      }
+    }
+    return { context: '', prompt: trimmed };
+  }
+
+  // 2. Single-block multi-line split (only when plain prose, not fenced/list/table)
+  if (trimmed.includes('```') || trimmed.includes('~~~')) {
+    return { context: '', prompt: trimmed };
+  }
+  const nonEmptyLines = lines.map((l) => l.trim()).filter(Boolean);
+  if (nonEmptyLines.length >= 2) {
+    const lastLine = nonEmptyLines[nonEmptyLines.length - 1];
+    const prevLines = nonEmptyLines.slice(0, -1).join('\n').trim();
+    if (prevLines.length >= 16 && isQuestionPromptCandidate(lastLine, 220)) {
+      return { context: prevLines, prompt: lastLine };
+    }
+    return { context: '', prompt: trimmed };
+  }
+
+  // 3. Single-paragraph sentence split (e.g. "<context>。请确认……：" or "<context>. Which option?")
+  if (MARKDOWN_NON_PROSE_LINE_RE.test(trimmed)) {
+    return { context: '', prompt: trimmed };
+  }
+
+  let inBacktick = false;
+  let parenDepth = 0;
+  let lastSplitIdx = -1;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '`') {
+      inBacktick = !inBacktick;
+      continue;
+    }
+    if (inBacktick) continue;
+    if (ch === '(' || ch === '（' || ch === '[') {
+      parenDepth += 1;
+      continue;
+    }
+    if ((ch === ')' || ch === '）' || ch === ']') && parenDepth > 0) {
+      parenDepth -= 1;
+      continue;
+    }
+    if (parenDepth > 0) continue;
+
+    if (ch === '。' || ch === '！') {
+      let next = i + 1;
+      while (next < trimmed.length && /\s/.test(trimmed[next])) next += 1;
+      if (next < trimmed.length) {
+        lastSplitIdx = next;
+      }
+    } else if (ch === '.' || ch === '!') {
+      const nextCh = trimmed[i + 1] ?? '';
+      if (nextCh === ' ' || nextCh === '\t') {
+        let next = i + 1;
+        while (next < trimmed.length && /\s/.test(trimmed[next])) next += 1;
+        const startCh = trimmed[next] ?? '';
+        const prevWord = trimmed.slice(Math.max(0, i - 4), i).toLowerCase();
+        const isAbbrev = /(?:^|\s)(?:e\.g|i\.e|vs|mr|ms|dr|etc)$/.test(prevWord);
+        if (!isAbbrev && /[A-Z\u4e00-\u9fff]/.test(startCh)) {
+          lastSplitIdx = next;
+        }
+      }
+    }
+  }
+
+  if (lastSplitIdx > 0) {
+    const ctx = trimmed.slice(0, lastSplitIdx).trim();
+    const ask = trimmed.slice(lastSplitIdx).trim();
+    if (ctx.length >= 16 && isQuestionPromptCandidate(ask, 180)) {
+      return { context: ctx, prompt: ask };
+    }
+  }
+
+  return { context: '', prompt: trimmed };
 }
 
 export { isApiErrorMessageText } from './threads';

@@ -624,14 +624,19 @@ export function MobileShell({ initialScreen, initialQuickId }: MobileShellProps 
       await mobileHostAdapter.setActiveHostId(pairedHost.id);
       if (epoch !== hostEpochRef.current) return;
       await reloadHostsAndStatus();
-      await Promise.all([
+      if (epoch !== hostEpochRef.current) return;
+      setPairPrefill(null);
+      setScreen('home');
+      // Run post-pairing sync in the background so pairing finishes and returns
+      // to Home as soon as the host is persisted (never blocking on slow/stalled gateways).
+      void Promise.allSettled([
         refreshAll(),
         refreshRemote({ reset: true }),
-        syncTokenAnalytics(null, true),
-      ]);
-      if (epoch !== hostEpochRef.current) return;
-      await reloadHostsAndStatus();
-      setScreen('home');
+        syncTokenAnalytics(null, false),
+      ]).then(() => {
+        if (epoch !== hostEpochRef.current) return;
+        return reloadHostsAndStatus().catch(() => undefined);
+      });
     },
     [clearHostScopedMobileState, reloadHostsAndStatus, refreshAll, refreshRemote, syncTokenAnalytics],
   );
@@ -699,13 +704,13 @@ export function MobileShell({ initialScreen, initialQuickId }: MobileShellProps 
       if (wasActive) {
         epoch = clearHostScopedMobileState();
       }
-      await mobileHostAdapter.removeRemoteHost(hostId);
-      if (epoch !== hostEpochRef.current) return;
+      const revokeResult = await mobileHostAdapter.removeRemoteHost(hostId);
+      if (epoch !== hostEpochRef.current) return revokeResult;
       const { loadedHosts } = await reloadHostsAndStatus();
-      if (epoch !== hostEpochRef.current) return;
+      if (epoch !== hostEpochRef.current) return revokeResult;
       if (loadedHosts.length === 0) {
         setScreen('pair');
-        return;
+        return revokeResult;
       }
       if (wasActive) {
         setScreen((prev) => (prev === 'pair' ? 'pair' : 'home'));
@@ -714,9 +719,10 @@ export function MobileShell({ initialScreen, initialQuickId }: MobileShellProps 
           refreshRemote({ reset: true }),
           syncTokenAnalytics(null, true),
         ]);
-        if (epoch !== hostEpochRef.current) return;
+        if (epoch !== hostEpochRef.current) return revokeResult;
         await reloadHostsAndStatus();
       }
+      return revokeResult;
     },
     [
       activeHostId,

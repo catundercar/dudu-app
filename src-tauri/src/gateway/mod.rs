@@ -477,20 +477,8 @@ impl GatewayManager {
     pub fn create_pair_code(&self, custom_base_url: Option<&str>) -> Result<PairCodeInfo, String> {
         let cfg = self.store.load_config();
         let addresses = discover_network_addresses(cfg.port);
-        let has_custom = custom_base_url
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .is_some();
-        let base_url = custom_base_url
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| preferred_pair_base_url(&cfg, &addresses));
-        let alt_url = if has_custom {
-            None
-        } else {
-            crate::gateway::config::fallback_pair_base_url(&cfg, &addresses, &base_url)
-        };
+        let (base_url, alt_url) =
+            crate::gateway::config::resolve_pair_urls(&cfg, &addresses, custom_base_url)?;
         self.pairing
             .create_pair_code_with_alt(&base_url, alt_url.as_deref(), &cfg.host_name)
     }
@@ -917,7 +905,10 @@ mod tests {
     async fn mobile_socket_confirms_auth_and_echoes_probe_during_replay() {
         let (_tmp, core, manager, addr) = spawn_test_gateway().await;
         let pairing = manager.pairing_manager();
-        let code = manager.create_pair_code(None).unwrap().code;
+        let code = manager
+            .create_pair_code(Some(&format!("http://{addr}")))
+            .unwrap()
+            .code;
         let device = pairing
             .submit_pair_request(
                 &crate::gateway::pairing::PairRequest { code, device_name: None },
@@ -1458,9 +1449,17 @@ mod tests {
         assert_eq!(dup_get.status(), 401);
         assert!(dup_get.headers().get("access-control-allow-origin").is_none());
 
-        // Prove none of the rejected malicious POST /api/v1/pm/exec attempts executed anything
+        // Prove none of the rejected malicious POST /api/v1/pm/exec attempts executed anything.
+        // The gateway's own prewarm runs this python too (`-m pmlib state`, `-m pmlib tokens ...`),
+        // sooner or later depending on the machine, so look for the exec command itself.
+        let exec_ran = || {
+            std::fs::read_to_string(&exec_marker)
+                .unwrap_or_default()
+                .lines()
+                .any(|line| line.contains("status --json"))
+        };
         assert!(
-            !exec_marker.exists(),
+            !exec_ran(),
             "malicious Origin must NEVER execute /api/v1/pm/exec"
         );
 
@@ -1531,7 +1530,7 @@ mod tests {
             .unwrap();
         assert_eq!(cli_exec.status(), 200);
         assert!(cli_exec.headers().get("access-control-allow-origin").is_none());
-        assert!(exec_marker.exists(), "no-Origin loopback CLI must execute");
+        assert!(exec_ran(), "no-Origin loopback CLI must execute");
 
         let (mut cli_ws, _) = tokio_tungstenite::connect_async(format!("{ws_base}/api/v1/ws"))
             .await
@@ -2947,5 +2946,131 @@ else:
         assert!(!tray_stopped.running);
         assert_eq!(tray_stopped.daemon_mode, GatewayRuntimeMode::Stopped);
         assert_eq!(tray_stopped.listen_addr, None);
+    }
+
+    #[tokio::test]
+    async fn test_create_pair_code_rejects_loopback_without_public_origin_and_allows_tunnel() {
+        let (_tmp, _core, manager, _addr) = spawn_test_gateway().await;
+
+        // Loopback 127.0.0.1 with NO public_origin -> rejected
+        manager
+            .store()
+            .save_config(&GatewayConfig {
+                enabled: true,
+                bind_host: "127.0.0.1".to_string(),
+                port: 7341,
+                public_origin: None,
+                host_name: "test-mac".to_string(),
+            })
+            .unwrap();
+        let err = manager.create_pair_code(None).unwrap_err();
+        assert!(err.contains("127.0.0.1"));
+
+        // Configuring a public_origin makes 127.0.0.1 reachable via tunnel
+        manager
+            .store()
+            .save_config(&GatewayConfig {
+                enabled: true,
+                bind_host: "127.0.0.1".to_string(),
+                port: 7341,
+                public_origin: Some("https://dudu.example.com".to_string()),
+                host_name: "test-mac".to_string(),
+            })
+            .unwrap();
+        let code_info = manager.create_pair_code(None).unwrap();
+        assert_eq!(code_info.base_url, "https://dudu.example.com");
+        assert!(code_info.uri.contains("https%3A%2F%2Fdudu.example.com"));
+
+        manager.stop().await;
+    }
+
+    #[tokio::test]
+    async fn test_paired_device_self_unpair_revokes_only_own_token_and_rejects_local_owner() {
+        let (_tmp, _core, manager, addr) = spawn_test_gateway().await;
+        let base = format!("http://127.0.0.1:{}", addr.port());
+        let client = reqwest::Client::new();
+
+        // Pair Device A
+        let code_a = manager.create_pair_code(Some(&base)).unwrap();
+        let dev_a = manager
+            .pairing_manager()
+            .submit_pair_request(
+                &crate::gateway::pairing::PairRequest {
+                    code: code_a.code,
+                    device_name: Some("Phone A".to_string()),
+                },
+                "test-mac",
+            )
+            .unwrap();
+
+        // Pair Device B
+        let code_b = manager.create_pair_code(Some(&base)).unwrap();
+        let dev_b = manager
+            .pairing_manager()
+            .submit_pair_request(
+                &crate::gateway::pairing::PairRequest {
+                    code: code_b.code,
+                    device_name: Some("Phone B".to_string()),
+                },
+                "test-mac",
+            )
+            .unwrap();
+
+        // 1) Unauthenticated remote client -> 401
+        let unauth = client
+            .post(format!("{}/api/v1/unpair", base))
+            .header("X-Forwarded-For", "203.0.113.5")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), 401);
+
+        // 2) Direct loopback LocalOwner without Bearer token -> 403
+        let local_owner = client
+            .post(format!("{}/api/v1/unpair", base))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(local_owner.status(), 403);
+
+        // 3) Device A calls POST /api/v1/unpair with its Bearer token -> 200 & revokes Device A
+        let unpair_a = client
+            .post(format!("{}/api/v1/unpair", base))
+            .header("X-Forwarded-For", "203.0.113.5")
+            .header("Authorization", format!("Bearer {}", dev_a.token))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unpair_a.status(), 200);
+        let unpair_body: Value = unpair_a.json().await.unwrap();
+        assert_eq!(unpair_body["ok"], true);
+        assert_eq!(unpair_body["revoked"], true);
+        assert_eq!(unpair_body["deviceId"], dev_a.device_id);
+
+        // 4) Device A's Bearer token is immediately rejected (401)
+        let after_a = client
+            .get(format!("{}/api/v1/bootstrap", base))
+            .header("X-Forwarded-For", "203.0.113.5")
+            .header("Authorization", format!("Bearer {}", dev_a.token))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(after_a.status(), 401);
+
+        // 5) Device B is unaffected and still authorized (200)
+        let still_b = client
+            .get(format!("{}/api/v1/bootstrap", base))
+            .header("X-Forwarded-For", "203.0.113.6")
+            .header("Authorization", format!("Bearer {}", dev_b.token))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(still_b.status(), 200);
+
+        let remaining = manager.pairing_manager().list_devices();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, dev_b.device_id);
+
+        manager.stop().await;
     }
 }

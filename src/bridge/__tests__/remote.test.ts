@@ -1067,10 +1067,26 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
 
       expect(container.textContent).toContain('手机配对与网关');
 
-      // Click "生成配对二维码" button
-      const buttons = Array.from(container.querySelectorAll('button'));
-      const genBtn = buttons.find((b) => b.textContent?.includes('生成配对二维码'));
+      // Default 127.0.0.1 bind without Public Origin disables pairing & shows warning
+      expect(container.querySelector('[data-testid="gateway-loopback-warning"]')).toBeTruthy();
+      const genBtn = container.querySelector<HTMLButtonElement>(
+        '[data-testid="gateway-generate-pair-code-btn"]',
+      );
       expect(genBtn).toBeTruthy();
+      expect(genBtn?.disabled).toBe(true);
+
+      // Select a reachable bind address (0.0.0.0) so pairing becomes enabled
+      const bindSelect = container.querySelector<HTMLSelectElement>('select');
+      expect(bindSelect).toBeTruthy();
+      await act(async () => {
+        if (bindSelect) {
+          bindSelect.value = '0.0.0.0';
+          bindSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+
+      expect(container.querySelector('[data-testid="gateway-loopback-warning"]')).toBeNull();
+      expect(genBtn?.disabled).toBe(false);
 
       await act(async () => {
         genBtn?.click();
@@ -1090,7 +1106,7 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
         pushTab?.click();
       });
 
-      expect(container.textContent).toContain('桌面失焦满');
+      expect(container.textContent).toContain('桌面失焦满 60 秒才推送');
 
       const testPushBtn = Array.from(container.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('发送测试推送'),
@@ -1656,6 +1672,141 @@ describe('Remote Gateway Bridge, Deep Links, Cursor WS & Pure SVG QR', () => {
       } else {
         win.__TAURI_INTERNALS__ = prevInternals;
       }
+    }
+  });
+
+  it('applies DEFAULT_GATEWAY_GET_TIMEOUT_MS to regular refresh GETs and TOKEN_QUERY_TIMEOUT_MS to /api/v1/tokens (including force=true)', async () => {
+    const {
+      DEFAULT_GATEWAY_GET_TIMEOUT_MS,
+      TOKEN_QUERY_TIMEOUT_MS,
+      remoteAppBootstrap,
+      remotePmState,
+      remoteHcTerminals,
+      remotePmSetupStatus,
+      remotePmRemoteStates,
+      remotePmTokens,
+    } = await import('../remote');
+
+    // 1. Native Tauri transport receives 15s for regular refresh GETs and 60s for /api/v1/tokens
+    const nativeCalls: Array<{ url: string; method: string; timeoutMs: number | null }> = [];
+    const win = window as unknown as Record<string, unknown>;
+    const prevInternals = win.__TAURI_INTERNALS__;
+    win.__TAURI_INTERNALS__ = {
+      invoke: vi.fn(
+        async (
+          cmd: string,
+          payload?: { args?: { url: string; method: string; timeoutMs: number | null } },
+        ) => {
+          if (cmd === 'gateway_http_request' && payload?.args) {
+            nativeCalls.push({
+              url: payload.args.url,
+              method: payload.args.method,
+              timeoutMs: payload.args.timeoutMs,
+            });
+            if (payload.args.url.endsWith('/api/v1/pair')) {
+              return {
+                status: 200,
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  token: 'tok-timeout-check',
+                  hostId: 'host_timeout_check',
+                  hostName: 'Host Timeout',
+                }),
+              };
+            }
+            return {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({}),
+            };
+          }
+          throw new Error(`unexpected command ${cmd}`);
+        },
+      ),
+    };
+
+    try {
+      await pairWithGateway('http://198.51.100.25:7341', '12345678', 'iPad', 'Host Timeout');
+      await Promise.all([
+        remoteAppBootstrap(),
+        remotePmState(),
+        remoteHcTerminals(false),
+        remotePmSetupStatus(),
+        remotePmRemoteStates(),
+        remotePmTokens(null, false),
+        remotePmTokens(null, true),
+      ]);
+
+      const pairCall = nativeCalls.find((c) => c.url.endsWith('/api/v1/pair'));
+      expect(pairCall?.timeoutMs).toBe(8000);
+
+      for (const suffix of [
+        '/api/v1/bootstrap',
+        '/api/v1/state',
+        '/api/v1/hc/terminals?all=false',
+        '/api/v1/setup/status',
+        '/api/v1/remote-states',
+      ]) {
+        const call = nativeCalls.find((c) => c.url.endsWith(suffix));
+        expect(call, `expected native GET ${suffix}`).toBeDefined();
+        expect(call?.timeoutMs).toBe(DEFAULT_GATEWAY_GET_TIMEOUT_MS);
+      }
+
+      for (const tokenSuffix of ['/api/v1/tokens', '/api/v1/tokens?force=true']) {
+        const call = nativeCalls.find((c) => c.url.endsWith(tokenSuffix));
+        expect(call, `expected native GET ${tokenSuffix}`).toBeDefined();
+        expect(call?.timeoutMs).toBe(TOKEN_QUERY_TIMEOUT_MS);
+      }
+    } finally {
+      if (prevInternals === undefined) {
+        delete win.__TAURI_INTERNALS__;
+      } else {
+        win.__TAURI_INTERNALS__ = prevInternals;
+      }
+    }
+
+    // 2. Browser fetch transport aborts regular GET at 15s, while tokens?force=true survives past 15s and aborts at 60s
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            expect(init?.signal).toBeDefined();
+            init?.signal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Aborted', 'AbortError')),
+              { once: true },
+            );
+          }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const getOutcome = (p: Promise<unknown>) =>
+        p.then(
+          () => 'resolved',
+          (err: unknown) =>
+            err && typeof err === 'object' && 'name' in err
+              ? String((err as { name?: unknown }).name)
+              : String(err),
+        );
+
+      let regularSettled: string | null = null;
+      let forcedTokensSettled: string | null = null;
+      void getOutcome(remotePmRemoteStates()).then((r) => {
+        regularSettled = r;
+      });
+      void getOutcome(remotePmTokens(null, true)).then((r) => {
+        forcedTokensSettled = r;
+      });
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_GATEWAY_GET_TIMEOUT_MS + 10);
+      expect(regularSettled).toBe('AbortError');
+      expect(forcedTokensSettled).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(TOKEN_QUERY_TIMEOUT_MS - DEFAULT_GATEWAY_GET_TIMEOUT_MS);
+      expect(forcedTokensSettled).toBe('AbortError');
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

@@ -5,6 +5,7 @@ import type {
   HelperEntry,
   HelperSessionQuery,
   HelperSessionResponse,
+  LedgerEvent,
   QuestionAnswerItem,
   TaskRecord,
 } from '../../bridge/types';
@@ -35,6 +36,7 @@ import {
   taskEngine,
   taskNumber,
   type ThreadAgentEntry,
+  type TimelineBlock,
   threadAgents,
   threadQuestion,
 } from '../../domain';
@@ -493,9 +495,14 @@ export function reconcileThreadSessionTurns(
  */
 export function buildLedgerQuestionCard(
   task: TaskRecord | null | undefined,
-  opts: { answered?: boolean; chosen?: number } = {},
+  opts: {
+    answered?: boolean;
+    chosen?: number;
+    blocks?: TimelineBlock[];
+    events?: LedgerEvent[];
+  } = {},
 ): QuestionCardPart | null {
-  const q = threadQuestion(task, []);
+  const q = threadQuestion(task, opts.blocks ?? [], opts.events ?? []);
   if (!q || !task) return null;
   const num = taskNumber(task) ?? undefined;
   return {

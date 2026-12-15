@@ -223,6 +223,14 @@ describe('Walkthrough Batch 3: iOS / Android P1-14..P1-22 & P2-6 regressions', (
 
     let resolveHostA!: (resp: Response) => void;
     const fetchMock = vi.fn((url: string) => {
+      if (String(url).endsWith('/api/v1/unpair')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, revoked: true }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
       if (String(url).includes('host-a.example')) {
         return new Promise<Response>((resolve) => {
           resolveHostA = resolve;
@@ -332,6 +340,17 @@ describe('Walkthrough Batch 3: iOS / Android P1-14..P1-22 & P2-6 regressions', (
     expect(removeBtn).toBeTruthy();
     await act(async () => {
       removeBtn.click();
+    });
+    await flush();
+
+    // Secondary confirmation is required before removing the host
+    expect(pmStateSpy.mock.calls.length).toBe(beforeStateCalls);
+    const confirmRemoveBtn = container.querySelector(
+      '[data-testid="confirm-remove-host-host-a"]',
+    ) as HTMLButtonElement;
+    expect(confirmRemoveBtn).toBeTruthy();
+    await act(async () => {
+      confirmRemoveBtn.click();
     });
     await flush(6);
 

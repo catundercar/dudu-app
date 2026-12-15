@@ -573,11 +573,39 @@ export interface ProjectAttentionSummary {
 }
 
 export type ProjectListGroupKey = 'attention' | 'online' | 'inactive';
+export type ProjectListGroupMode = 'status' | 'machine';
+
+export const PROJECT_GROUP_MODE_STORAGE_KEY = 'dudu.projects.groupBy';
+export const PROJECT_MACHINE_COLLAPSED_STORAGE_KEY = 'dudu.projects.collapsedMachines';
+export const LOCAL_PROJECT_MACHINE_KEY = '__local__';
 
 export interface ProjectListGroups {
   attention: SidebarPmRow[];
   online: SidebarPmRow[];
   inactive: SidebarPmRow[];
+}
+
+export interface ProjectMachineGroup {
+  /** Stable group key: `'__local__'` for local projects, or raw `row.machine` for remote machines. */
+  key: string;
+  /** Raw machine string (`''` for local, otherwise `row.machine`). */
+  machine: string;
+  /** True for the local machine group. */
+  isLocal: boolean;
+  /** Compact display label (`Local` / `本机` for local, formatted alias for remote). */
+  label: string;
+  /** Full label for tooltips (e.g. `host-a (10.20.30.40)`). */
+  fullLabel: string;
+  /** Connection state from `HcMachine` when known, or `'local'` for local projects. */
+  connectionState: string;
+  /** Number of projects in this machine group currently waiting on human attention. */
+  attentionCount: number;
+  /** Number of online projects in this machine group. */
+  onlineCount: number;
+  /** Number of inactive/offline projects in this machine group. */
+  inactiveCount: number;
+  /** Status-prioritized, flicker-free project rows belonging to this machine. */
+  rows: SidebarPmRow[];
 }
 
 export interface MachineTagInfo {
@@ -774,6 +802,211 @@ export function groupProjectRows(
   inactive.sort(compareProjectRowsStable);
 
   return { attention, online, inactive };
+}
+
+const PROJECT_GROUP_PRIORITY: Record<ProjectListGroupKey, number> = {
+  attention: 0,
+  online: 1,
+  inactive: 2,
+};
+
+function getSafeBrowserStorage(storage?: Storage | null): Storage | null {
+  if (storage !== undefined) return storage;
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads the persisted project list grouping mode (`'status' | 'machine'`).
+ * Defaults safely to `'status'` when unset, invalid, or storage is unavailable.
+ */
+export function readProjectListGroupMode(storage?: Storage | null): ProjectListGroupMode {
+  const s = getSafeBrowserStorage(storage);
+  if (!s) return 'status';
+  try {
+    const raw = s.getItem(PROJECT_GROUP_MODE_STORAGE_KEY);
+    return raw === 'machine' ? 'machine' : 'status';
+  } catch {
+    return 'status';
+  }
+}
+
+/**
+ * Persists the project list grouping mode to `localStorage`.
+ */
+export function writeProjectListGroupMode(
+  storage: Storage | null | undefined,
+  mode: ProjectListGroupMode,
+): void {
+  const s = getSafeBrowserStorage(storage);
+  if (!s) return;
+  try {
+    s.setItem(PROJECT_GROUP_MODE_STORAGE_KEY, mode === 'machine' ? 'machine' : 'status');
+  } catch {
+    /* ignore storage quota/privacy failures */
+  }
+}
+
+/**
+ * Reads the persisted list of collapsed machine group keys.
+ * Groups absent from this list default to expanded.
+ */
+export function readCollapsedMachineGroups(storage?: Storage | null): string[] {
+  const s = getSafeBrowserStorage(storage);
+  if (!s) return [];
+  try {
+    const raw = s.getItem(PROJECT_MACHINE_COLLAPSED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (typeof item !== 'string') continue;
+      const trimmed = item.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Persists collapsed machine group keys to `localStorage`.
+ */
+export function writeCollapsedMachineGroups(
+  storage: Storage | null | undefined,
+  keys: Iterable<string>,
+): void {
+  const s = getSafeBrowserStorage(storage);
+  if (!s) return;
+  try {
+    const unique = Array.from(new Set(Array.from(keys).map((k) => k.trim()).filter(Boolean)));
+    s.setItem(PROJECT_MACHINE_COLLAPSED_STORAGE_KEY, JSON.stringify(unique));
+  } catch {
+    /* ignore storage quota/privacy failures */
+  }
+}
+
+/**
+ * Returns true when the workspace has any remote machine context (at least one
+ * non-archived remote project or configured `hc` remote machine), allowing the
+ * "group by machine" control to surface while staying hidden on single-machine setups.
+ */
+export function hasRemoteProjectMachines(
+  rows: SidebarPmRow[],
+  machines: HcMachine[] = [],
+): boolean {
+  if (Array.isArray(machines) && machines.length > 0) return true;
+  return rows.some((r) => !r.archived && Boolean(String(r.machine ?? '').trim()));
+}
+
+/**
+ * Groups non-archived project rows by machine (`Local` first, then remote machines
+ * sorted naturally by display label). Inside every machine group, rows preserve
+ * flicker-free status priority (`attention` -> `online` -> `inactive`) and
+ * deterministic canonical name ordering. Empty machine groups are omitted.
+ */
+export function groupProjectRowsByMachine(
+  rows: SidebarPmRow[],
+  opts?: {
+    machines?: HcMachine[];
+    lang?: Lang | string;
+    settledCounts?: Map<string, number> | Record<string, number>;
+  },
+): ProjectMachineGroup[] {
+  const machineList = Array.isArray(opts?.machines) ? opts.machines : [];
+  const lang = normalizeLang(opts?.lang ?? 'en');
+  const getSettled = (key: string): number => {
+    const sc = opts?.settledCounts;
+    if (!sc) return 0;
+    if (sc instanceof Map) return sc.get(key) || 0;
+    return sc[key] || 0;
+  };
+
+  const activeRows = rows.filter((r) => !r.archived);
+  const allRemoteMachines = Array.from(
+    new Set(activeRows.map((r) => String(r.machine ?? '').trim()).filter(Boolean)),
+  );
+
+  const buckets = new Map<string, SidebarPmRow[]>();
+  for (const row of activeRows) {
+    const rawMachine = String(row.machine ?? '').trim();
+    const key = rawMachine || LOCAL_PROJECT_MACHINE_KEY;
+    const list = buckets.get(key);
+    if (list) list.push(row);
+    else buckets.set(key, [row]);
+  }
+
+  const groups: ProjectMachineGroup[] = [];
+  for (const [key, groupRows] of buckets.entries()) {
+    const isLocal = key === LOCAL_PROJECT_MACHINE_KEY;
+    const rawMachine = isLocal ? '' : key;
+
+    groupRows.sort((a, b) => {
+      const rankA = PROJECT_GROUP_PRIORITY[projectRowGroup(a, getSettled(a.key))];
+      const rankB = PROJECT_GROUP_PRIORITY[projectRowGroup(b, getSettled(b.key))];
+      if (rankA !== rankB) return rankA - rankB;
+      return compareProjectRowsStable(a, b);
+    });
+
+    let attentionCount = 0;
+    let onlineCount = 0;
+    let inactiveCount = 0;
+    for (const row of groupRows) {
+      const grp = projectRowGroup(row, getSettled(row.key));
+      if (grp === 'attention') attentionCount += 1;
+      else if (grp === 'online') onlineCount += 1;
+      else inactiveCount += 1;
+    }
+
+    let label: string;
+    let fullLabel: string;
+    let connectionState = 'local';
+    if (isLocal) {
+      label = t(lang, 'localMachine');
+      fullLabel = label;
+    } else {
+      const tag = formatMachineTag(rawMachine, machineList, allRemoteMachines);
+      label = tag.label || rawMachine;
+      fullLabel = tag.full || rawMachine;
+      const rec = machineList.find(
+        (m) => m && (m.name === rawMachine || m.id === rawMachine || m.host === rawMachine),
+      );
+      connectionState = rec?.state || 'unknown';
+    }
+
+    groups.push({
+      key,
+      machine: rawMachine,
+      isLocal,
+      label,
+      fullLabel,
+      connectionState,
+      attentionCount,
+      onlineCount,
+      inactiveCount,
+      rows: groupRows,
+    });
+  }
+
+  groups.sort((a, b) => {
+    if (a.isLocal !== b.isLocal) return a.isLocal ? -1 : 1;
+    const labelCmp = a.label.localeCompare(b.label, undefined, {
+      sensitivity: 'base',
+      numeric: true,
+    });
+    if (labelCmp !== 0) return labelCmp;
+    return a.key.localeCompare(b.key);
+  });
+
+  return groups;
 }
 
 function stripHostSuffix(raw: string): string {
@@ -1096,7 +1329,13 @@ export function allPmRows(
     for (const tk of unansweredBlocked) {
       markTaskCounted(tk);
     }
-    const ledgerWaiting = typeof pm.waiting === 'number' ? pm.waiting : pc.waiting;
+    const pmTasksLoaded = merged.tasks.some((tk) => tk.pm === pm.name);
+    const ledgerWaiting =
+      typeof pm.waiting === 'number'
+        ? pm.waiting
+        : pmTasksLoaded
+          ? unansweredBlocked.length
+          : pc.waiting;
     const blockedTasks = Math.max(unansweredBlocked.length, ledgerWaiting);
 
     // Exclude zombie terminals from closed tasks' helpers as well.

@@ -56,7 +56,7 @@ At startup dudu uses the machine's own core when it has one (`hc`/`herdr-core` o
 
 Signing: Tauri copies `Herdr Core.app` into `dudu.app/Contents/Resources` byte for byte and signs only the outer app, so Herdr's signature stays valid. Do not re-sign `dudu.app` with `codesign --deep`, which would replace it.
 
-When staging the bundled runtime, `pmlib` is unpacked from the pinned copy in `scripts/vendor/pmlib-src.tar.gz`. Sibling checkouts such as `../pmlib` are never used on their own; set `DUDU_PMLIB_SRC=<dir containing pmlib/>` to stage from an external source tree instead. Staged sources must match the hashes in `scripts/backend-source.lock.json`. At runtime, set `DUDU_PMLIB_PATH` to a directory containing the `pmlib` package to develop against a source checkout.
+When staging the bundled runtime, `pmlib` is unpacked from the pinned copy in `scripts/vendor/pmlib-src.tar.gz`. That copy is a release of [pmlib](https://github.com/catundercar/pmlib): `scripts/backend-source.lock.json` names the tag and commit, `node scripts/pin-pmlib.mjs --from <pmlib clone> --ref <tag>` writes both files from a release, and CI checks them against the pmlib repository. Changes to the backend are made in pmlib, not here. Sibling checkouts such as `../pmlib` are never used on their own; set `DUDU_PMLIB_SRC=<dir containing pmlib/>` to stage from an external source tree instead. Staged sources must match the hashes in `scripts/backend-source.lock.json`. At runtime, set `DUDU_PMLIB_PATH` to a directory containing the `pmlib` package to develop against a source checkout.
 
 ## Development & Packaging
 

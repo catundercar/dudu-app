@@ -83,6 +83,8 @@ Scan with iPhone Camera to pair with dudu:
 - `--name <hostName>` 为这次配对指定主机名。
 - `--json` 改为打印 `code`、`formattedCode`、`expiresAtMs`、`baseUrl`、`hostName`、`uri` 和 `webUrl`。
 
+如果保存的网关配置仍绑定 `127.0.0.1` 且未配置 `--public-origin`，`pair` 会拒绝生成手机不可达的回环配对码，除非显式传入 `--url`。
+
 `pair` 会把配对码写入网关状态，正在运行的 `serve`（或桌面端的网关）都能接受它。手机端的步骤见 [iPhone 与 iPad](./mobile#_3-配对)。
 
 ### `status` 与 `doctor`

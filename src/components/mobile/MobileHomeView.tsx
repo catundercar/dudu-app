@@ -7,7 +7,9 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  CircleDot,
   GitBranch,
+  Laptop,
   Loader2,
   Monitor,
   Plus,
@@ -36,12 +38,15 @@ import {
   formatMachineTag,
   formatTaskNumber,
   groupProjectRows,
+  groupProjectRowsByMachine,
+  hasRemoteProjectMachines,
   highlightSegments,
   logText,
   machineClockOffsetMs,
   makeClientMsgId,
   parseConversation,
   projectDisplayName,
+  projectRowGroup,
   QUICK_TARGET_KEY,
   quickSessionMachine,
   quickSessionSourceId,
@@ -153,6 +158,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
     terminals,
     machines,
     lang,
+    projectGroupMode,
+    setProjectGroupMode,
+    collapsedMachineGroups,
+    toggleMachineGroupCollapsed,
     unreadPmProjects,
     markProjectRead,
     setConversationSurfaceSuppressed,
@@ -759,6 +768,26 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   const filteredProjectGroups = useMemo(
     () => groupProjectRows(filteredActiveRows, { settledCounts: settledTaskCountsByPm }),
     [filteredActiveRows, settledTaskCountsByPm],
+  );
+  const showGroupModeToggle = useMemo(
+    () => hasRemoteProjectMachines(activeRows, machines),
+    [activeRows, machines],
+  );
+  const effectiveProjectGroupMode = showGroupModeToggle ? projectGroupMode : 'status';
+  const filteredProjectMachineGroups = useMemo(
+    () =>
+      effectiveProjectGroupMode === 'machine'
+        ? groupProjectRowsByMachine(filteredActiveRows, {
+            machines,
+            lang,
+            settledCounts: settledTaskCountsByPm,
+          })
+        : [],
+    [effectiveProjectGroupMode, filteredActiveRows, machines, lang, settledTaskCountsByPm],
+  );
+  const collapsedMachineSet = useMemo(
+    () => new Set(collapsedMachineGroups),
+    [collapsedMachineGroups],
   );
 
   const homeSearchResult = useMemo(
@@ -2354,11 +2383,85 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              gap: 8,
             }}
           >
-            <span>{zh ? '项目' : 'Projects'}</span>
-            {!loadingProjects &&
-              <span className="font-mono tabular-nums">{filteredActiveRows.length}</span>}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span>{zh ? '项目' : 'Projects'}</span>
+              {!loadingProjects && (
+                <span className="font-mono tabular-nums">{filteredActiveRows.length}</span>
+              )}
+            </span>
+            {!loadingProjects && showGroupModeToggle && (
+              <div
+                role="radiogroup"
+                aria-label={t(lang, 'projectGroupModeLabel')}
+                data-testid="mobile-project-group-mode-toggle"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: 2,
+                  gap: 2,
+                  borderRadius: 'var(--radius-pill)',
+                  backgroundColor: 'var(--m-surface-2)',
+                  border: '1px solid var(--m-line)',
+                  flexShrink: 0,
+                }}
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={effectiveProjectGroupMode === 'status'}
+                  data-testid="mobile-group-mode-status"
+                  title={t(lang, 'projectGroupByStatusTip')}
+                  aria-label={t(lang, 'projectGroupByStatusTip')}
+                  onClick={() => setProjectGroupMode('status')}
+                  style={{
+                    height: 22,
+                    padding: '0 8px',
+                    borderRadius: 'var(--radius-pill)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 11.5,
+                    fontWeight: effectiveProjectGroupMode === 'status' ? 600 : 500,
+                    backgroundColor:
+                      effectiveProjectGroupMode === 'status' ? 'var(--m-surface)' : 'transparent',
+                    color:
+                      effectiveProjectGroupMode === 'status' ? 'var(--m-ink)' : 'var(--m-ink-3)',
+                  }}
+                >
+                  <CircleDot size={11} />
+                  <span>{t(lang, 'projectGroupByStatus')}</span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={effectiveProjectGroupMode === 'machine'}
+                  data-testid="mobile-group-mode-machine"
+                  title={t(lang, 'projectGroupByMachineTip')}
+                  aria-label={t(lang, 'projectGroupByMachineTip')}
+                  onClick={() => setProjectGroupMode('machine')}
+                  style={{
+                    height: 22,
+                    padding: '0 8px',
+                    borderRadius: 'var(--radius-pill)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 11.5,
+                    fontWeight: effectiveProjectGroupMode === 'machine' ? 600 : 500,
+                    backgroundColor:
+                      effectiveProjectGroupMode === 'machine' ? 'var(--m-surface)' : 'transparent',
+                    color:
+                      effectiveProjectGroupMode === 'machine' ? 'var(--m-ink)' : 'var(--m-ink-3)',
+                  }}
+                >
+                  <Server size={11} />
+                  <span>{t(lang, 'projectGroupByMachine')}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {loadingProjects ? (
@@ -2440,7 +2543,11 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
             </div>
           ) : (
             (() => {
-              const renderMobileRow = (row: SidebarPmRow, mutedRow = false) => {
+              const renderMobileRow = (
+                row: SidebarPmRow,
+                mutedRow = false,
+                opts?: { hideMachineTag?: boolean },
+              ) => {
                 const settledCount = settledTaskCountsByPm.get(row.key) || 0;
                 const effectiveAttention = rowAttentionTotal(row, settledCount);
                 const attentionTip = formatAttentionTooltip(row.attention, lang);
@@ -2555,7 +2662,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                         {displayName}
                       </span>
 
-                      {hostTag.label ? (
+                      {!opts?.hideMachineTag && hostTag.label ? (
                         <span
                           className="font-mono"
                           data-testid={`mobile-machine-badge-${row.key}`}
@@ -2631,6 +2738,105 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                   </div>
                 );
               };
+
+              if (effectiveProjectGroupMode === 'machine') {
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {filteredProjectMachineGroups.map((group) => {
+                      const groupSlug = group.isLocal ? 'local' : group.key;
+                      const isCollapsed = collapsedMachineSet.has(group.key);
+                      return (
+                        <div
+                          key={group.key}
+                          data-testid={`mobile-project-machine-group-${groupSlug}`}
+                          data-machine-group={group.key}
+                          style={{ display: 'flex', flexDirection: 'column' }}
+                        >
+                          <button
+                            type="button"
+                            data-testid={`mobile-machine-group-toggle-${groupSlug}`}
+                            aria-expanded={!isCollapsed}
+                            title={group.fullLabel}
+                            onClick={() => toggleMachineGroupCollapsed(group.key)}
+                            style={{
+                              width: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              padding: '3px 0 5px',
+                              fontSize: 12,
+                              fontWeight: 600,
+                              color: 'var(--m-ink-3)',
+                              textAlign: 'left',
+                            }}
+                          >
+                            {isCollapsed ? (
+                              <ChevronRight size={13} style={{ flexShrink: 0 }} />
+                            ) : (
+                              <ChevronDown size={13} style={{ flexShrink: 0 }} />
+                            )}
+                            {group.isLocal ? (
+                              <Laptop size={12} style={{ flexShrink: 0, opacity: 0.85 }} />
+                            ) : (
+                              <Server size={12} style={{ flexShrink: 0, opacity: 0.85 }} />
+                            )}
+                            <span
+                              className={group.isLocal ? undefined : 'font-mono'}
+                              style={{
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                minWidth: 0,
+                              }}
+                            >
+                              {group.label}
+                            </span>
+                            <span className="font-mono tabular-nums" style={{ opacity: 0.78, flexShrink: 0 }}>
+                              {group.rows.length}
+                            </span>
+                            {isCollapsed && group.attentionCount > 0 && (
+                              <span
+                                className="font-mono tabular-nums"
+                                data-testid={`mobile-machine-group-attention-${groupSlug}`}
+                                style={{
+                                  marginLeft: 'auto',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  color: 'var(--m-dot-wait)',
+                                  fontSize: 11.5,
+                                  fontWeight: 600,
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: 'var(--radius-pill)',
+                                    backgroundColor: 'var(--m-dot-wait)',
+                                    flexShrink: 0,
+                                  }}
+                                />
+                                {group.attentionCount}
+                              </span>
+                            )}
+                          </button>
+                          {!isCollapsed &&
+                            group.rows.map((row) =>
+                              renderMobileRow(
+                                row,
+                                projectRowGroup(row, settledTaskCountsByPm.get(row.key) || 0) ===
+                                  'inactive',
+                                { hideMachineTag: true },
+                              ),
+                            )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              }
 
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

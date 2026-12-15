@@ -26,9 +26,11 @@ import {
   pmSendAck,
   type PendingMessage,
   reconcilePendingSends,
+  resolvedTasksFromBlocks,
   SEND_CONFIRM_IDLE_MS,
   sameMessage,
   snapshotLegacyEchoes,
+  splitQuestionPrompt,
   stripUserMessageEnvelope,
   threadQuestion,
   timeline,
@@ -1243,5 +1245,574 @@ describe('conversation timeline, pending reconciliation & question bell', () => 
     expect(trailingTurns).toHaveLength(1);
     expect(trailingTurns[0].reply?.folded).toBe(false);
     expect(newestReply(trailingReloadBlocks)).toBe(trailingTurns[0].reply?.key);
+  });
+
+  it('threadQuestion recovers options, notes, and recommended_index from raw events when task.options is omitted', () => {
+    const taskWithoutOptions: TaskRecord = {
+      id: 'vps/cache-choice',
+      sourceId: 'cache-choice',
+      title: 'Cache backend selection',
+      status: 'blocked',
+      pm: 'vps/pm-demo',
+      latest: 'status=blocked; Local daemon uses SQLite while remote workers expect Redis. Which backend should we default to?',
+    };
+    const events: LedgerEvent[] = [
+      {
+        type: 'thread',
+        at: '2026-12-12 22:50:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        options: ['Old option 1', 'Old option 2'],
+        recommended: true,
+        text: 'status=blocked; Earlier question before work resumed',
+      },
+      {
+        type: 'thread',
+        at: '2026-12-12 22:55:00',
+        task: 'cache-choice',
+        status: 'in_progress',
+        text: 'resumed work',
+      },
+      {
+        type: 'thread',
+        at: '2026-12-12 23:00:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'status=blocked; Worker hit a config conflict.',
+      },
+      {
+        type: 'thread',
+        at: '2026-12-12 23:01:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'status=blocked; Local daemon uses SQLite while remote workers expect Redis. Which backend should we default to?',
+        options: ['Keep SQLite only', 'Default to Redis cluster', 'Hybrid local + remote'],
+        option_notes: ['Zero extra infra', 'Shared across all nodes', 'Adds sync complexity'],
+        recommended: true,
+        recommended_index: 1,
+      },
+    ];
+
+    const recovered = threadQuestion(taskWithoutOptions, [], events);
+    expect(recovered).toBeTruthy();
+    expect(recovered?.options).toEqual(['Keep SQLite only', 'Default to Redis cluster', 'Hybrid local + remote']);
+    expect(recovered?.optionNotes).toEqual(['Zero extra infra', 'Shared across all nodes', 'Adds sync complexity']);
+    expect(recovered?.recommended).toBe(true);
+    expect(recovered?.recommendedIndex).toBe(1);
+
+    // Must not leak stale options from an earlier blocked round once a newer non-blocked transition occurred
+    const eventsAfterResume: LedgerEvent[] = [
+      events[0],
+      events[1],
+      {
+        type: 'thread',
+        at: '2026-12-12 23:10:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'status=blocked; Please reply with the target region:',
+      },
+    ];
+    const openEnded = threadQuestion(taskWithoutOptions, [], eventsAfterResume);
+    expect(openEnded?.options).toEqual([]);
+    expect(openEnded?.text).toBe('Please reply with the target region:');
+
+    // Must also stop at the newest blocked event within the SAME blocked window when it
+    // carries neither options nor a `status=blocked` prefix (never falling back to older options)
+    const sameBlockedWindowEvents: LedgerEvent[] = [
+      {
+        type: 'thread',
+        at: '2026-12-12 23:01:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'status=blocked; Choose A or B?',
+        options: ['Stale Option A', 'Stale Option B'],
+        option_notes: ['Old note A', 'Old note B'],
+        recommended: true,
+      },
+      {
+        type: 'thread',
+        at: '2026-12-12 23:05:00',
+        task: 'cache-choice',
+        status: 'blocked',
+        text: 'Follow-up note: requirements changed, please reply directly with the target endpoint.',
+      },
+    ];
+    const followUpTask: TaskRecord = {
+      ...taskWithoutOptions,
+      latest: 'Follow-up note: requirements changed, please reply directly with the target endpoint.',
+    };
+    const sameWindowResult = threadQuestion(followUpTask, [], sameBlockedWindowEvents);
+    expect(sameWindowResult).toBeTruthy();
+    expect(sameWindowResult?.options).toEqual([]);
+    expect(sameWindowResult?.optionNotes).toEqual([]);
+    expect(sameWindowResult?.recommended).toBe(false);
+    expect(sameWindowResult?.recommendedIndex).toBe(-1);
+    expect(sameWindowResult?.text).toBe(
+      'Follow-up note: requirements changed, please reply directly with the target endpoint.',
+    );
+
+    // Direct `type: "question"` events also preserve non-zero `recommended_index`
+    const qBlocks = timeline(
+      [
+        {
+          type: 'question',
+          at: '2026-12-12 23:15:00',
+          task: 'q-rec-idx',
+          title: 'Deploy target',
+          text: 'Pick target',
+          options: ['Staging', 'Production'],
+          option_notes: ['Fast preview', 'Live traffic'],
+          recommended: true,
+          recommended_index: 1,
+        },
+      ],
+      [],
+      null,
+    );
+    const qTurn = buildConversationTurns(qBlocks)[0];
+    const qAct = qTurn?.activities.find((a) => a.kind === 'question');
+    expect(qAct?.kind === 'question' && qAct.recommendedIndex).toBe(1);
+  });
+
+  it('splitQuestionPrompt cleanly separates background context from the trailing core question in zh and en', () => {
+    const zhSample =
+      '核对发现 #102 规格文档要求仅保留本机存储，但当前 app.config 与默认构建指向远端网关。请确认 #102 的默认范围：';
+    expect(splitQuestionPrompt(zhSample)).toEqual({
+      context: '核对发现 #102 规格文档要求仅保留本机存储，但当前 app.config 与默认构建指向远端网关。',
+      prompt: '请确认 #102 的默认范围：',
+    });
+
+    const enSample =
+      'The local daemon defaults to SQLite (e.g. demo.db) while remote workers expect Redis. Which backend should we default to?';
+    expect(splitQuestionPrompt(enSample)).toEqual({
+      context: 'The local daemon defaults to SQLite (e.g. demo.db) while remote workers expect Redis.',
+      prompt: 'Which backend should we default to?',
+    });
+
+    const multiPara =
+      'Step 1 passed unit checks.\nStep 2 failed due to missing signing key.\n\nShould we skip signing for local preview builds?';
+    expect(splitQuestionPrompt(multiPara)).toEqual({
+      context: 'Step 1 passed unit checks.\nStep 2 failed due to missing signing key.',
+      prompt: 'Should we skip signing for local preview builds?',
+    });
+
+    expect(splitQuestionPrompt('Postgres or SQLite for the cache?')).toEqual({
+      context: '',
+      prompt: 'Postgres or SQLite for the cache?',
+    });
+
+    const withCodeFence = '```ts\nconst ok = true;\n```\n\nContinue?';
+    expect(splitQuestionPrompt(withCodeFence)).toEqual({
+      context: '```ts\nconst ok = true;\n```',
+      prompt: 'Continue?',
+    });
+  });
+
+  it('clears bell count and stops immediately when a blocked task transitions to paused in conversation events before pmState catches up, ignoring stale counts and 24h reminders', () => {
+    const pm: PmRecord = {
+      name: 'pm-orbit',
+      slug: 'orbit',
+      project: 'orbit',
+      repo: '/workspace/orbit',
+      pane: 'hc:t1',
+      status: 'done',
+      counts: { working: 1, waiting: 2, review: 3, proposed: 0, merged_today: 0 },
+    };
+
+    const staleTasks: TaskRecord[] = [
+      {
+        id: 't-keep-blocked',
+        number: 101,
+        pm: 'pm-orbit',
+        title: 'Choose branch strategy',
+        status: 'blocked',
+        updated: '2026-12-12 10:00',
+        asked_at: '2026-12-12 10:00',
+        latest: 'status=blocked; Which branch should we target?',
+      },
+      {
+        id: 't-paused-now',
+        number: 102,
+        pm: 'pm-orbit',
+        title: 'Build signing package',
+        status: 'blocked',
+        updated: '2026-12-14 11:38',
+        asked_at: '2026-12-14 11:38',
+        latest: 'status=blocked; Signing profile expired',
+      },
+      {
+        id: 't-cleanup-only',
+        number: 103,
+        pm: 'pm-orbit',
+        title: 'Cleanup worktree',
+        status: 'blocked',
+        cleanup: true,
+        updated: '2026-12-14 10:00',
+      },
+      {
+        id: 't-in-review',
+        number: 104,
+        pm: 'pm-orbit',
+        title: 'Audit theme tokens',
+        status: 'review',
+        updated: '2026-12-14 11:00',
+      },
+    ];
+
+    const events: LedgerEvent[] = [
+      {
+        type: 'thread',
+        at: '2026-12-12 10:00:10',
+        by: 'hc:t1',
+        task: 't-keep-blocked',
+        status: 'blocked',
+        title: 'Choose branch strategy',
+        text: 'status=blocked; Which branch should we target?',
+        options: ['Local branch', 'Feature branch'],
+      },
+      {
+        type: 'reminder',
+        source: 'outbox',
+        topic: 'stale',
+        card: 'oc-stale-001',
+        event_key: 'outbox:orbit:oc-stale-001',
+        at: '2026-12-14 09:00:00',
+        title: '2 items waiting on you for 24h+',
+        items: [
+          { item: 'task:t-keep-blocked', kind: 'pending_confirmation', title: 'Choose branch strategy', idle_h: 33 },
+        ],
+      },
+      {
+        type: 'thread',
+        at: '2026-12-14 11:38:12',
+        by: 'hc:t1',
+        task: 't-paused-now',
+        status: 'blocked',
+        title: 'Build signing package',
+        text: 'status=blocked; Signing profile expired',
+        options: ['Renew locally', 'Skip device build'],
+      },
+      {
+        type: 'thread',
+        at: '2026-12-14 11:55:22',
+        by: 'hc:t1',
+        task: 't-paused-now',
+        status: 'paused',
+        title: 'Build signing package',
+        text: 'status=paused; Paused until signing profile is renewed',
+      },
+    ];
+
+    const blocks = timeline(events, staleTasks, pm, { today: '2026-12-14', lang: 'en' });
+    const qCards = buildConversationTurns(blocks).flatMap((turn) =>
+      turn.activities.filter((a) => a.kind === 'question'),
+    );
+    const keepCard = qCards.find((q) => q.task === 't-keep-blocked');
+    const pausedCard = qCards.find((q) => q.task === 't-paused-now');
+    expect(keepCard?.open).toBe(true);
+    expect(pausedCard?.open).toBe(false);
+
+    const resolved = resolvedTasksFromBlocks(blocks);
+    expect(resolved.has('t-paused-now')).toBe(true);
+    expect(resolved.has('t-keep-blocked')).toBe(false);
+
+    // Even while `pm.counts.waiting` is stale (2) and `staleTasks` still lists `t-paused-now` as blocked,
+    // bell count and bell stops drop immediately to 1 (`t-keep-blocked`) and exclude reminders/cleanup/review.
+    expect(bellCount(pm, staleTasks, blocks)).toBe(1);
+    expect(bellCount(pm, staleTasks, events)).toBe(1);
+    expect(bellStops(blocks, staleTasks, pm).map((s) => s.task)).toEqual(['t-keep-blocked']);
+
+    // Once `tasks` refreshes `t-paused-now` to `paused`, stale `pm.counts.waiting = 2` still cannot inflate the bell.
+    const refreshedTasks: TaskRecord[] = staleTasks.map((tk) =>
+      tk.id === 't-paused-now' ? { ...tk, status: 'paused', updated: '2026-12-14 11:55' } : tk,
+    );
+    expect(bellCount(pm, refreshedTasks, blocks)).toBe(1);
+    expect(bellCount(pm, refreshedTasks, new Set())).toBe(1);
+
+    // Same-minute re-block not yet mirrored in `events` is NOT falsely cleared.
+    const sameMinReblocked: TaskRecord[] = staleTasks.map((tk) =>
+      tk.id === 't-paused-now'
+        ? {
+            ...tk,
+            status: 'blocked',
+            updated: '2026-12-14 11:55',
+            asked_at: '2026-12-14 11:55',
+            latest: 'status=blocked; New unseen follow-up question',
+          }
+        : tk,
+    );
+    const reblockedBlocks = timeline(events, sameMinReblocked, pm, { today: '2026-12-14', lang: 'en' });
+    expect(bellCount(pm, sameMinReblocked, reblockedBlocks)).toBe(2);
+  });
+
+  it('keeps answered question state intact when answeredTasks and bellCount receive pre-built TimelineBlock[] alongside non-empty pending messages', () => {
+    const pm: PmRecord = {
+      name: 'pm-orbit',
+      slug: 'orbit',
+      project: 'orbit',
+      repo: '/workspace/orbit',
+      pane: 'hc:t1',
+      status: 'idle',
+      counts: { working: 0, waiting: 2, review: 0, proposed: 0, merged_today: 0 },
+    };
+    const tasks: TaskRecord[] = [
+      {
+        id: 't-one',
+        number: 201,
+        pm: 'pm-orbit',
+        title: 'Pick storage format',
+        status: 'blocked',
+        updated: '2026-12-14 10:00',
+      },
+      {
+        id: 't-two',
+        number: 202,
+        pm: 'pm-orbit',
+        title: 'Pick retry policy',
+        status: 'blocked',
+        updated: '2026-12-14 10:05',
+      },
+    ];
+    const events: LedgerEvent[] = [
+      {
+        type: 'question',
+        at: '2026-12-14 09:50:00',
+        task: 't-one',
+        title: 'Pick storage format',
+        text: 'Old superseded question',
+        options: ['JSON', 'SQLite'],
+      },
+      {
+        type: 'thread',
+        at: '2026-12-14 10:00:00',
+        by: 'hc:t1',
+        task: 't-one',
+        status: 'blocked',
+        title: 'Pick storage format',
+        text: 'status=blocked; Choose storage format',
+        options: ['JSON', 'SQLite'],
+      },
+      {
+        type: 'thread',
+        at: '2026-12-14 10:05:00',
+        by: 'hc:t1',
+        task: 't-two',
+        status: 'blocked',
+        title: 'Pick retry policy',
+        text: 'status=blocked; Choose retry policy',
+        options: ['Exponential', 'Fixed'],
+      },
+    ];
+
+    const initialBlocks = timeline(events, tasks, pm, { today: '2026-12-14' });
+    const qOneCards = buildConversationTurns(initialBlocks)
+      .flatMap((turn) =>
+        turn.activities.filter((a) => a.kind === 'question' && a.task === 't-one'),
+      )
+      .filter((a) => a.kind === 'question');
+    // Older `type: 'question'` card must stay closed; only newest card per task is open.
+    expect(qOneCards).toHaveLength(2);
+    expect(qOneCards[0].open).toBe(false);
+    expect(qOneCards[1].open).toBe(true);
+
+    // User answered t-one via questionKey AND another unrelated message is currently pending.
+    const pending: PendingMessage[] = [
+      {
+        id: 'p-1',
+        clientMsgId: 'u-p-1',
+        text: 'Use SQLite',
+        questionKey: qOneCards[1].key,
+        status: 'received',
+        sentAt: Date.now() - 1000,
+      },
+      {
+        id: 'p-2',
+        clientMsgId: 'u-p-2',
+        text: 'Why is the bell showing a count?',
+        status: 'sending',
+        sentAt: Date.now(),
+      },
+    ];
+
+    const blocksWithPending = timeline(events, tasks, pm, { today: '2026-12-14', pending });
+    expect(answeredTasks(blocksWithPending, pending, tasks).has('t-one')).toBe(true);
+    expect(bellCount(pm, tasks, blocksWithPending, pending)).toBe(1);
+    expect(bellStops(blocksWithPending, tasks, pm, pending).map((s) => s.task)).toEqual(['t-two']);
+    // Also works when caller passes pre-built blocks (without pending) + pending separately
+    expect(answeredTasks(initialBlocks, pending, tasks).has('t-one')).toBe(true);
+    expect(bellCount(pm, tasks, initialBlocks, pending)).toBe(1);
+    expect(bellStops(initialBlocks, tasks, pm, pending).map((s) => s.task)).toEqual(['t-two']);
+  });
+
+  it('strips outermost <pasted_content> wrappers safely while preserving code blocks and prose', () => {
+    const body = 'Please review these items:\n1. First item\n   - nested detail\n2. Second item';
+
+    expect(stripUserMessageEnvelope(`<pasted_content id="a1b2">\n${body}\n</pasted_content>`)).toBe(body);
+    expect(stripUserMessageEnvelope(`<pasted_content id="a1b2">\n${body}\n</pasted_content id="a1b2">`)).toBe(body);
+    expect(stripUserMessageEnvelope(`<pasted_content>\n${body}\n</pasted_content>`)).toBe(body);
+    expect(
+      stripUserMessageEnvelope(`[Pasted text #1 +12 lines]\n<pasted_content id="c3d4">\n${body}\n</pasted_content id="c3d4">`),
+    ).toBe(body);
+    expect(
+      stripUserMessageEnvelope(`[Image #1] <pasted_content id="e5f6">\n${body}\n</pasted_content>`),
+    ).toBe(`[Image #1] ${body}`);
+    expect(
+      stripUserMessageEnvelope(`<pasted_content id="e5f6">\n${body}\n</pasted_content>\n\n/tmp/sample/screenshot.png`),
+    ).toBe(`${body}\n\n/tmp/sample/screenshot.png`);
+    expect(
+      stripUserMessageEnvelope(`<pasted_content id="e5f6">\n${body}\n</pasted_content>\n/tmp/sample/screenshot.png`),
+    ).toBe(`${body}\n/tmp/sample/screenshot.png`);
+    expect(
+      stripUserMessageEnvelope(`#env_01a256009cb1_fc677be5\n<pasted_content id="e5f6">\n${body}\n</pasted_content>`),
+    ).toBe(body);
+    expect(
+      stripUserMessageEnvelope(`<pasted_content id="e5f6">\n#env_01a256009cb1_fc677be5\n${body}\n</pasted_content>`),
+    ).toBe(body);
+    expect(
+      stripUserMessageEnvelope('<pasted_content id="e5f6">\n<hc>t17m exited (exit 0)</hc>\n</pasted_content>'),
+    ).toBe('');
+    expect(
+      stripUserMessageEnvelope(
+        '<pasted_content id="outer">\nCheck why <pasted_content>inner</pasted_content> appeared\n</pasted_content>',
+      ),
+    ).toBe('Check why <pasted_content>inner</pasted_content> appeared');
+    expect(
+      stripUserMessageEnvelope('<pasted_content id="p1">part one</pasted_content>\n<pasted_content id="p2">part two</pasted_content>'),
+    ).toBe('part one\npart two');
+
+    const preservedSamples = [
+      '```xml\n<pasted_content id="1">sample</pasted_content>\n```',
+      'Inline `<pasted_content id="1">sample</pasted_content>` mention',
+      'Why did <pasted_content id="1">sample</pasted_content> show up in chat?',
+      '<pasted_content>first</pasted_content> and <pasted_content>second</pasted_content>',
+      '<pasted_content id="1">unclosed literal example',
+      '<pasted_content_extra>keep me</pasted_content_extra>',
+    ];
+    for (const sample of preservedSamples) {
+      expect(stripUserMessageEnvelope(sample), sample).toBe(sample);
+    }
+  });
+
+  it('deduplicates <pasted_content> backflow against UI-sent user messages and pending sends while preserving attachments and delivery stage', () => {
+    const attachment = '/tmp/sample/capture.png';
+    const sentBody = 'Check these two points:\n1. First point\n   - detail A\n2. Second point';
+    const sentWire = `${sentBody}\n\n${attachment}`;
+    const pastedEchoDifferentIndent =
+      '<pasted_content id="89ab">\nCheck these two points:\n1. First point\n  - detail A\n2. Second point\n</pasted_content>';
+
+    // Pending send reconciliation matches <pasted_content> echo (with whitespace/indentation differences and stripped path).
+    expect(sameMessage(pastedEchoDifferentIndent, sentWire)).toBe(true);
+    expect(
+      sameMessage(`${pastedEchoDifferentIndent}\n\n/tmp/sample/other.png`, sentWire),
+    ).toBe(false);
+
+    const pending: PendingMessage = {
+      id: 'p-paste-1',
+      clientMsgId: 'u-paste-1',
+      text: sentWire,
+      files: [attachment],
+      status: 'delivered',
+      deliveryStage: 'pmWaitingPickup',
+      sentAt: 1_700_300_000_000,
+    };
+    const reconciled = reconcilePendingSends(
+      [pending],
+      [{ type: 'user', text: pastedEchoDifferentIndent, at_ms: 1_700_300_002_000 }],
+      [],
+      1_700_300_003_000,
+    );
+    expect(reconciled.settled).toEqual([pending]);
+    expect(reconciled.pending).toEqual([]);
+
+    // Timeline deduplicates consecutive backflow echo in conversation.jsonl while keeping attachments and deliveryStage.
+    const events: LedgerEvent[] = [
+      {
+        type: 'user',
+        msg_id: 'u-paste-1',
+        at: '2026-12-14 23:59:58',
+        text: sentWire,
+      },
+      {
+        type: 'user',
+        at: '2026-12-15 00:00:02',
+        text: pastedEchoDifferentIndent,
+      },
+      // Standalone pasted terminal message still renders cleanly without exposed tags.
+      {
+        type: 'user',
+        at: '2026-12-15 00:01:00',
+        text: '<pasted_content id="cd34">\nStandalone terminal paste\n</pasted_content id="cd34">',
+      },
+      // Distinct UI sends with identical text must both be preserved.
+      {
+        type: 'user',
+        msg_id: 'u-repeat-1',
+        at: '2026-12-15 00:02:00',
+        text: 'continue',
+      },
+      {
+        type: 'user',
+        msg_id: 'u-repeat-2',
+        at: '2026-12-15 00:02:05',
+        text: 'continue',
+      },
+    ];
+
+    const blocks = timeline(events, [], null, {
+      today: '2026-12-15',
+      lang: 'en',
+      deliveryById: new Map([['u-paste-1', 'pmWaitingPickup']]),
+    });
+    const userBlocks = blocks.filter((b) => b.kind === 'user');
+    expect(userBlocks).toHaveLength(4);
+    expect(userBlocks[0].text).toBe(sentBody);
+    expect(userBlocks[0].files).toEqual([attachment]);
+    expect(userBlocks[0].deliveryStage).toBe('pmWaitingPickup');
+    expect(userBlocks[0].msgId).toBe('u-paste-1');
+    expect(userBlocks[1].text).toBe('Standalone terminal paste');
+    expect(userBlocks[1].rawText).not.toContain('<pasted_content');
+    expect(userBlocks[2].text).toBe('continue');
+    expect(userBlocks[3].text).toBe('continue');
+
+    // Midnight backflow echo alone must not leave an orphan day divider when no later next-day event exists.
+    const midnightOnly = timeline(events.slice(0, 2), [], null, {
+      today: '2026-12-15',
+      lang: 'en',
+      deliveryById: new Map([['u-paste-1', 'pmWaitingPickup']]),
+    });
+    expect(midnightOnly.filter((b) => b.kind === 'day').map((d) => d.date)).toEqual(['2026-12-14']);
+    expect(midnightOnly.filter((b) => b.kind === 'user')).toHaveLength(1);
+
+    // Attachment-stripped untagged echo without <pasted_content> (e.g. short caption + [Image #1]) is also deduplicated,
+    // while a pasted message with the same text 30 minutes later (outside the dedup window) is preserved.
+    const edgeEvents: LedgerEvent[] = [
+      {
+        type: 'user',
+        msg_id: 'u-img-1',
+        at: '2026-12-15 10:00:00',
+        text: `Look at this screenshot\n\n${attachment}`,
+      },
+      {
+        type: 'user',
+        at: '2026-12-15 10:00:03',
+        text: '[Image #1] Look at this screenshot',
+      },
+      {
+        type: 'user',
+        at: '2026-12-15 10:30:00',
+        text: '<pasted_content id="later1">\nLook at this screenshot\n</pasted_content>',
+      },
+    ];
+    const edgeUsers = timeline(edgeEvents, [], null, {
+      today: '2026-12-15',
+      lang: 'en',
+      deliveryById: new Map([['u-img-1', 'pmDelivered']]),
+    }).filter((b) => b.kind === 'user');
+    expect(edgeUsers).toHaveLength(2);
+    expect(edgeUsers[0].text).toBe('Look at this screenshot');
+    expect(edgeUsers[0].files).toEqual([attachment]);
+    expect(edgeUsers[0].deliveryStage).toBe('pmDelivered');
+    expect(edgeUsers[1].text).toBe('Look at this screenshot');
+    expect(edgeUsers[1].files).toEqual([]);
   });
 });

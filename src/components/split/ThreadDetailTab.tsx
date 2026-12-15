@@ -6,6 +6,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import {
   AlertCircle,
@@ -281,6 +282,8 @@ export function ThreadDetailTab({ tab, diffBackRef }: ThreadDetailTabProps) {
   const {
     activePm,
     mergedState,
+    remoteStates,
+    projectChats,
     terminals,
     lang,
     loading: appLoading,
@@ -1086,6 +1089,14 @@ export function ThreadDetailTab({ tab, diffBackRef }: ThreadDetailTabProps) {
     return map;
   }, [turns]);
 
+  const projectChatLedgerHome = machine ? remoteStates[machine]?.home : mergedState.home;
+  const projectChat = useMemo(
+    () => projectChats.get(slug, machine, projectChatLedgerHome),
+    [projectChats, slug, machine, projectChatLedgerHome],
+  );
+  const projectChatSnapshot = useSyncExternalStore(projectChat.subscribe, projectChat.getSnapshot);
+  const fetchedBlockedQuestionSigRef = useRef<string>('');
+
   // Ledger-level blocked QuestionCard (shown when task is blocked & unanswered and no open worker question card is active)
   const hasOpenWorkerQuestion = useMemo(
     () =>
@@ -1102,6 +1113,36 @@ export function ThreadDetailTab({ tab, diffBackRef }: ThreadDetailTabProps) {
     [turns, answeredWorkerChoices],
   );
 
+  // `pm state` omits `options` / `option_notes` / `recommended` on task records;
+  // when a blocked task lacks options on `task`, hydrate once from the project's
+  // conversation events store so options & notes render identically to Project Conversation.
+  useEffect(() => {
+    if (
+      !slug ||
+      !task ||
+      hasOpenWorkerQuestion ||
+      task.status !== 'blocked' ||
+      task.answered ||
+      task.cleanup ||
+      (Array.isArray(task.options) && task.options.length > 0)
+    ) {
+      return;
+    }
+    const sig = `${activeThreadKey}::${task.updated ?? ''}::${task.latest ?? ''}`;
+    if (fetchedBlockedQuestionSigRef.current === sig) return;
+    const cached = buildLedgerQuestionCard(task, {
+      events: projectChatSnapshot.events ?? undefined,
+    });
+    if (cached && cached.options.length > 0) {
+      fetchedBlockedQuestionSigRef.current = sig;
+      return;
+    }
+    if (projectChatSnapshot.events === null || fetchedBlockedQuestionSigRef.current !== sig) {
+      fetchedBlockedQuestionSigRef.current = sig;
+      void projectChat.refresh();
+    }
+  }, [slug, task, hasOpenWorkerQuestion, activeThreadKey, projectChat, projectChatSnapshot.events]);
+
   const ledgerQuestionCard = useMemo(() => {
     if (hasOpenWorkerQuestion) return null;
     const localAnswered =
@@ -1111,8 +1152,9 @@ export function ThreadDetailTab({ tab, diffBackRef }: ThreadDetailTabProps) {
     return buildLedgerQuestionCard(task, {
       answered: Boolean(localAnswered),
       chosen: localAnswered?.chosen ?? -1,
+      events: projectChatSnapshot.events ?? undefined,
     });
-  }, [task, hasOpenWorkerQuestion, answeredLedgerChoice, activeThreadKey]);
+  }, [task, hasOpenWorkerQuestion, answeredLedgerChoice, activeThreadKey, projectChatSnapshot.events]);
 
   // ---- Smart Scroll & Jump-to-Bottom State ----
   const { scrollRef: sessionScrollRef, scrollToBottom, handleContentChange, recordScroll, isScrolledAway, unseenNewCount } = useConversationScroll();

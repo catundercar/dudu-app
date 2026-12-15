@@ -10,12 +10,21 @@ import {
   formatAttentionTooltip,
   formatMachineTag,
   groupProjectRows,
+  groupProjectRowsByMachine,
+  hasRemoteProjectMachines,
+  LOCAL_PROJECT_MACHINE_KEY,
   mergeMachineStates,
   pmLiveStatus,
+  PROJECT_GROUP_MODE_STORAGE_KEY,
+  PROJECT_MACHINE_COLLAPSED_STORAGE_KEY,
   projectRowGroup,
+  readCollapsedMachineGroups,
+  readProjectListGroupMode,
   readSidePanelTabs,
   splitArchived,
   t,
+  writeCollapsedMachineGroups,
+  writeProjectListGroupMode,
 } from '../../../domain';
 import { AppProvider } from '../../../state/AppContext';
 import { MobileHomeView } from '../../mobile/MobileHomeView';
@@ -1179,6 +1188,352 @@ describe('sidebar & mobile project list UX — stable order, grouping, attention
       expect(mAttn?.querySelector('[data-testid="mobile-project-card-pm-project-helper-ui"]')).toBeTruthy();
       expect(mAttn?.querySelector('[data-testid="mobile-project-attention-pm-project-helper-ui"]')?.textContent).toBe('等你');
       expect(container.querySelector('[data-testid="inbox-filter-wait"]')?.textContent).toContain('1');
+    });
+
+    it('switches between status and machine grouping on Desktop Sidebar & MobileHomeView, persists to localStorage, supports collapse, and hides redundant inline machine tags', async () => {
+      let hcListener: ((payload: { method: string; params?: Record<string, unknown> | null }) => void) | null = null;
+      const multiRemoteStates: Record<string, PmStatePayload> = {
+        ...remoteStates,
+        'remote-a': {
+          home: '/home/dev/.dudu',
+          lang: 'zh',
+          pms: [
+            { name: 'pm-project-zeta', project: 'project-zeta', slug: 'project-zeta', repo: '/srv/project-zeta', terminal: 't301', status: 'done' },
+            { name: 'pm-project-archived', project: 'project-archived', slug: 'project-archived', repo: '/srv/project-archived', terminal: '', status: 'offline', archived: '2026-12-01' },
+          ],
+          tasks: [],
+          events: [],
+        },
+      };
+      const multiTerms = (betaState = 'idle', deltaState = 'done'): HcTerminal[] => [
+        ...makeTerms(betaState, deltaState),
+        { address: 'remote-a/t301', labels: { pm: 'project-zeta' }, argv: ['claude'], cwd: '/srv/project-zeta', state: 'live', status: { state: 'idle' }, created_ms: 60 },
+      ];
+
+      vi.spyOn(tauriBridge, 'pmState').mockResolvedValue(localState);
+      vi.spyOn(tauriBridge, 'pmRemoteStates').mockResolvedValue(multiRemoteStates);
+      vi.spyOn(tauriBridge, 'hcTerminals').mockResolvedValue({ terminals: multiTerms('idle', 'done'), machines });
+      vi.spyOn(tauriBridge, 'pmSetupStatus').mockResolvedValue({
+        agents: {},
+        summary: { detected: ['claude'], installed: ['claude'], ready: ['claude'], outdated: [] },
+      });
+      vi.spyOn(tauriBridge, 'onHcEvent').mockImplementation(async (cb) => {
+        hcListener = cb as typeof hcListener;
+        return () => {
+          hcListener = null;
+        };
+      });
+      vi.spyOn(tauriBridge, 'onLedgerChanged').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'onTrayNavigate').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'updateTraySummary').mockResolvedValue();
+
+      const renderBoth = () => (
+        <AppProvider>
+          <Sidebar />
+          <MobileHomeView
+            hosts={[{ id: 'host-local', name: 'host-local', url: 'http://127.0.0.1:7341', online: true }]}
+            activeHost={{ id: 'host-local', name: 'host-local', url: 'http://127.0.0.1:7341', online: true }}
+            connectionStatus="connected"
+            onOpenHostSwitcher={() => {}}
+            onSelectProject={() => {}}
+            onJumpToTriageQuestion={() => {}}
+          />
+        </AppProvider>
+      );
+
+      await act(async () => {
+        root = createRoot(container);
+        root.render(renderBoth());
+      });
+      await flushMicrotasks();
+
+      // Default mode is status; toggle is visible on both desktop and mobile
+      const desktopMachineBtn = container.querySelector('[data-testid="sidebar-group-mode-machine"]') as HTMLButtonElement;
+      const mobileMachineBtn = container.querySelector('[data-testid="mobile-group-mode-machine"]') as HTMLButtonElement;
+      expect(desktopMachineBtn).toBeTruthy();
+      expect(mobileMachineBtn).toBeTruthy();
+      expect(desktopMachineBtn.getAttribute('aria-checked')).toBe('false');
+      // Inline machine tag visible in status mode
+      expect(container.querySelector('[data-testid="sidebar-machine-tag-10.20.30.40/pm-project-alpha"]')?.textContent).toBe('host-a');
+      expect(container.querySelector('[data-testid="mobile-machine-badge-10.20.30.40/pm-project-alpha"]')?.textContent).toBe('host-a');
+
+      // Switch to machine grouping via desktop toggle
+      await act(async () => {
+        desktopMachineBtn.click();
+      });
+      expect(localStorage.getItem(PROJECT_GROUP_MODE_STORAGE_KEY)).toBe('machine');
+      expect(desktopMachineBtn.getAttribute('aria-checked')).toBe('true');
+      expect(mobileMachineBtn.getAttribute('aria-checked')).toBe('true');
+
+      // Status groups are replaced by machine groups ordered: Local -> host-a (10.20.30.40) -> remote-a
+      expect(container.querySelector('[data-testid="sidebar-project-group-online"]')).toBeNull();
+      const desktopGroupIds = Array.from(
+        container.querySelectorAll('[data-testid^="sidebar-project-machine-group-"]'),
+      ).map((el) => el.getAttribute('data-testid'));
+      expect(desktopGroupIds).toEqual([
+        'sidebar-project-machine-group-local',
+        'sidebar-project-machine-group-10.20.30.40',
+        'sidebar-project-machine-group-remote-a',
+      ]);
+
+      // Group header shows localized Local label + count, and formatted alias host-a + count
+      const localToggle = container.querySelector('[data-testid="sidebar-machine-group-toggle-local"]') as HTMLButtonElement;
+      const hostAToggle = container.querySelector('[data-testid="sidebar-machine-group-toggle-10.20.30.40"]') as HTMLButtonElement;
+      expect(localToggle.textContent).toContain('本机');
+      expect(localToggle.textContent).toContain('3');
+      expect(hostAToggle.textContent).toContain('host-a');
+      expect(hostAToggle.textContent).toContain('1');
+
+      // Inside Local group: online rows (beta, delta) precede inactive row (sleep)
+      const localRows = () =>
+        Array.from(
+          container.querySelectorAll('[data-testid="sidebar-project-machine-group-local"] .dudu-pm-row'),
+        ).map((el) => el.getAttribute('data-testid'));
+      expect(localRows()).toEqual([
+        'sidebar-pm-row-pm-project-beta',
+        'sidebar-pm-row-pm-project-delta',
+        'sidebar-pm-row-pm-project-sleep',
+      ]);
+
+      // Live working/idle flips do NOT reorder rows inside the machine group
+      await act(async () => {
+        hcListener?.({
+          method: 'snapshot',
+          params: { terminals: multiTerms('working', 'idle'), machines },
+        });
+      });
+      expect(localRows()).toEqual([
+        'sidebar-pm-row-pm-project-beta',
+        'sidebar-pm-row-pm-project-delta',
+        'sidebar-pm-row-pm-project-sleep',
+      ]);
+
+      // Redundant inline machine tags are hidden on both desktop and mobile in machine mode
+      expect(container.querySelector('[data-testid="sidebar-machine-tag-10.20.30.40/pm-project-alpha"]')).toBeNull();
+      expect(container.querySelector('[data-testid="sidebar-machine-tag-remote-a/pm-project-zeta"]')).toBeNull();
+      expect(container.querySelector('[data-testid="mobile-machine-badge-10.20.30.40/pm-project-alpha"]')).toBeNull();
+      expect(container.querySelector('[data-testid="mobile-machine-badge-remote-a/pm-project-zeta"]')).toBeNull();
+
+      // Mobile machine groups mirror desktop order
+      const mobileGroupIds = Array.from(
+        container.querySelectorAll('[data-testid^="mobile-project-machine-group-"]'),
+      ).map((el) => el.getAttribute('data-testid'));
+      expect(mobileGroupIds).toEqual([
+        'mobile-project-machine-group-local',
+        'mobile-project-machine-group-10.20.30.40',
+        'mobile-project-machine-group-remote-a',
+      ]);
+
+      // Collapsing host-a hides its rows, persists to localStorage, and shows collapsed attention indicator
+      await act(async () => {
+        hostAToggle.click();
+      });
+      expect(hostAToggle.getAttribute('aria-expanded')).toBe('false');
+      expect(container.querySelector('[data-testid="sidebar-pm-row-10.20.30.40/pm-project-alpha"]')).toBeNull();
+      expect(container.querySelector('[data-testid="sidebar-machine-group-attention-10.20.30.40"]')?.textContent).toBe('1');
+      expect(container.querySelector('[data-testid="mobile-project-card-10.20.30.40/pm-project-alpha"]')).toBeNull();
+      expect(container.querySelector('[data-testid="mobile-machine-group-attention-10.20.30.40"]')?.textContent).toBe('1');
+      expect(JSON.parse(localStorage.getItem(PROJECT_MACHINE_COLLAPSED_STORAGE_KEY) || '[]')).toEqual(['10.20.30.40']);
+
+      // Remount restores persisted machine mode + collapsed group state
+      await act(async () => {
+        root.unmount();
+      });
+      await act(async () => {
+        root = createRoot(container);
+        root.render(renderBoth());
+      });
+      await flushMicrotasks();
+      expect(
+        container.querySelector('[data-testid="sidebar-group-mode-machine"]')?.getAttribute('aria-checked'),
+      ).toBe('true');
+      expect(
+        container.querySelector('[data-testid="sidebar-machine-group-toggle-10.20.30.40"]')?.getAttribute('aria-expanded'),
+      ).toBe('false');
+      expect(container.querySelector('[data-testid="sidebar-pm-row-10.20.30.40/pm-project-alpha"]')).toBeNull();
+
+      // Switch back to status mode via mobile button; inline machine tags return
+      const mobileStatusBtn = container.querySelector('[data-testid="mobile-group-mode-status"]') as HTMLButtonElement;
+      await act(async () => {
+        mobileStatusBtn.click();
+      });
+      expect(localStorage.getItem(PROJECT_GROUP_MODE_STORAGE_KEY)).toBe('status');
+      expect(container.querySelector('[data-testid="sidebar-machine-tag-10.20.30.40/pm-project-alpha"]')?.textContent).toBe('host-a');
+      expect(container.querySelector('[data-testid="mobile-machine-badge-10.20.30.40/pm-project-alpha"]')?.textContent).toBe('host-a');
+    });
+
+    it('hides group-by-machine toggle on single-machine setups and falls back to status grouping without clearing stored preference', async () => {
+      localStorage.setItem(PROJECT_GROUP_MODE_STORAGE_KEY, 'machine');
+
+      vi.spyOn(tauriBridge, 'pmState').mockResolvedValue(localState);
+      vi.spyOn(tauriBridge, 'pmRemoteStates').mockResolvedValue({});
+      vi.spyOn(tauriBridge, 'hcTerminals').mockResolvedValue({
+        terminals: makeTerms('idle', 'done').filter((term) => !term.address.includes('/')),
+        machines: [],
+      });
+      vi.spyOn(tauriBridge, 'pmSetupStatus').mockResolvedValue({
+        agents: {},
+        summary: { detected: ['claude'], installed: ['claude'], ready: ['claude'], outdated: [] },
+      });
+      vi.spyOn(tauriBridge, 'onHcEvent').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'onLedgerChanged').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'onTrayNavigate').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'updateTraySummary').mockResolvedValue();
+
+      await act(async () => {
+        root = createRoot(container);
+        root.render(
+          <AppProvider>
+            <Sidebar />
+            <MobileHomeView
+              hosts={[{ id: 'host-local', name: 'host-local', url: 'http://127.0.0.1:7341', online: true }]}
+              activeHost={{ id: 'host-local', name: 'host-local', url: 'http://127.0.0.1:7341', online: true }}
+              connectionStatus="connected"
+              onOpenHostSwitcher={() => {}}
+              onSelectProject={() => {}}
+              onJumpToTriageQuestion={() => {}}
+            />
+          </AppProvider>,
+        );
+      });
+      await flushMicrotasks();
+
+      // Restrained: no group-mode toggle shown when only local machine exists
+      expect(container.querySelector('[data-testid="sidebar-project-group-mode-toggle"]')).toBeNull();
+      expect(container.querySelector('[data-testid="mobile-project-group-mode-toggle"]')).toBeNull();
+      // Falls back to status groups cleanly
+      expect(container.querySelector('[data-testid="sidebar-project-group-online"]')).toBeTruthy();
+      expect(container.querySelector('[data-testid="mobile-project-group-online"]')).toBeTruthy();
+      // Stored preference stays intact for when a remote machine reconnects
+      expect(localStorage.getItem(PROJECT_GROUP_MODE_STORAGE_KEY)).toBe('machine');
+    });
+  });
+
+  describe('domain: machine grouping & persistence helpers', () => {
+    it('groups projects by machine with Local first, status priority inside each group, and omits archived/empty groups', () => {
+      const machines: HcMachine[] = [
+        { name: '10.20.30.40', target: 'dev@10.20.30.40', id: 'm1', host: 'build-box.local', version: '0.4', state: 'connected' },
+        { name: 'remote-a', target: 'dev@remote-a', id: 'm2', host: 'remote-a', version: '0.4', state: 'connected' },
+      ];
+      const local: PmStatePayload = {
+        home: '/tmp/ledger',
+        lang: 'en',
+        pms: [
+          { name: 'pm-z-offline', project: 'z-offline', repo: '/r/z', terminal: '', status: 'offline' },
+          { name: 'pm-b-online', project: 'b-online', repo: '/r/b', terminal: 't1', status: 'done' },
+          { name: 'pm-a-blocked', project: 'a-blocked', repo: '/r/a', terminal: 't2', status: 'blocked' },
+          { name: 'pm-archived', project: 'archived', repo: '/r/arch', terminal: '', status: 'offline', archived: '2026-12-01' },
+        ],
+        tasks: [],
+        events: [],
+      };
+      const remotes: Record<string, PmStatePayload> = {
+        '10.20.30.40': {
+          home: '/home/dev/.dudu',
+          lang: 'en',
+          pms: [
+            { name: 'pm-r-offline', project: 'r-offline', repo: '/srv/ro', terminal: '', status: 'offline' },
+            { name: 'pm-r-online', project: 'r-online', repo: '/srv/rn', terminal: 't10', status: 'idle' },
+            { name: 'pm-r-attn', project: 'r-attn', repo: '/srv/ra', terminal: 't11', status: 'done', waiting: 1 },
+          ],
+          tasks: [
+            { id: 'rt-1', number: 1, pm: 'pm-r-attn', title: 'Confirm deploy', status: 'blocked' },
+          ],
+          events: [],
+        },
+        'remote-a': {
+          home: '/home/dev/.dudu',
+          lang: 'en',
+          pms: [
+            { name: 'pm-remote-only', project: 'remote-only', repo: '/srv/only', terminal: 't20', status: 'working' },
+          ],
+          tasks: [],
+          events: [],
+        },
+      };
+      const terms: HcTerminal[] = [
+        { address: 't1', labels: { pm: 'b-online' }, argv: ['claude'], cwd: '/r/b', state: 'live', status: { state: 'done' }, created_ms: 1 },
+        { address: 't2', labels: { pm: 'a-blocked' }, argv: ['claude'], cwd: '/r/a', state: 'live', status: { state: 'blocked' }, created_ms: 2 },
+        { address: '10.20.30.40/t10', labels: { pm: 'r-online' }, argv: ['claude'], cwd: '/srv/rn', state: 'live', status: { state: 'idle' }, created_ms: 3 },
+        { address: '10.20.30.40/t11', labels: { pm: 'r-attn' }, argv: ['claude'], cwd: '/srv/ra', state: 'live', status: { state: 'done' }, created_ms: 4 },
+        { address: 'remote-a/t20', labels: { pm: 'remote-only' }, argv: ['claude'], cwd: '/srv/only', state: 'live', status: { state: 'working' }, created_ms: 5 },
+      ];
+
+      const rows = allPmRows(mergeMachineStates(local, remotes), terms);
+      const groups = groupProjectRowsByMachine(rows, { machines, lang: 'en' });
+
+      expect(groups.map((g) => ({ key: g.key, label: g.label, isLocal: g.isLocal }))).toEqual([
+        { key: LOCAL_PROJECT_MACHINE_KEY, label: 'Local', isLocal: true },
+        { key: '10.20.30.40', label: 'build-box', isLocal: false },
+        { key: 'remote-a', label: 'remote-a', isLocal: false },
+      ]);
+
+      // Status priority inside Local group: attention -> online -> inactive (archived omitted)
+      expect(groups[0].rows.map((r) => r.key)).toEqual([
+        'pm-a-blocked',
+        'pm-b-online',
+        'pm-z-offline',
+      ]);
+      expect(groups[0].attentionCount).toBe(1);
+      expect(groups[0].onlineCount).toBe(1);
+      expect(groups[0].inactiveCount).toBe(1);
+
+      // Status priority inside build-box group: attention -> online -> inactive
+      expect(groups[1].rows.map((r) => r.key)).toEqual([
+        '10.20.30.40/pm-r-attn',
+        '10.20.30.40/pm-r-online',
+        '10.20.30.40/pm-r-offline',
+      ]);
+      expect(groups[1].fullLabel).toBe('build-box (10.20.30.40)');
+
+      // Settled count reduces attentionCount accurately
+      const settledGroups = groupProjectRowsByMachine(rows, {
+        machines,
+        lang: 'zh',
+        settledCounts: { '10.20.30.40/pm-r-attn': 1 },
+      });
+      expect(settledGroups[0].label).toBe('本机');
+      expect(settledGroups[1].attentionCount).toBe(0);
+      expect(settledGroups[1].onlineCount).toBe(2);
+    });
+
+    it('persists group mode and collapsed machine keys safely and detects single vs multi-machine', () => {
+      const backing = new Map<string, string>();
+      const fakeStorage = {
+        getItem: (k: string) => backing.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          backing.set(k, v);
+        },
+        removeItem: (k: string) => {
+          backing.delete(k);
+        },
+        clear: () => backing.clear(),
+        key: () => null,
+        length: 0,
+      } as unknown as Storage;
+
+      expect(readProjectListGroupMode(fakeStorage)).toBe('status');
+      writeProjectListGroupMode(fakeStorage, 'machine');
+      expect(readProjectListGroupMode(fakeStorage)).toBe('machine');
+      backing.set(PROJECT_GROUP_MODE_STORAGE_KEY, 'invalid-val');
+      expect(readProjectListGroupMode(fakeStorage)).toBe('status');
+
+      expect(readCollapsedMachineGroups(fakeStorage)).toEqual([]);
+      writeCollapsedMachineGroups(fakeStorage, ['remote-a', 'remote-a', '  ', LOCAL_PROJECT_MACHINE_KEY]);
+      expect(readCollapsedMachineGroups(fakeStorage)).toEqual(['remote-a', LOCAL_PROJECT_MACHINE_KEY]);
+      backing.set(PROJECT_MACHINE_COLLAPSED_STORAGE_KEY, 'not-json');
+      expect(readCollapsedMachineGroups(fakeStorage)).toEqual([]);
+
+      const localOnlyRows = allPmRows(
+        { home: '/tmp', lang: 'en', pms: [{ name: 'pm-a', project: 'a', repo: '/r/a', status: 'done' }], tasks: [], events: [] },
+        [],
+      );
+      expect(hasRemoteProjectMachines(localOnlyRows, [])).toBe(false);
+      expect(
+        hasRemoteProjectMachines(localOnlyRows, [
+          { name: 'remote-a', target: 'dev@remote-a', id: 'm1', host: 'remote-a', version: '0.4', state: 'connected' },
+        ]),
+      ).toBe(true);
     });
   });
 });

@@ -363,14 +363,20 @@ export function bindChoiceOf(status: GatewayStatusPayload | null | undefined): B
   return 'other';
 }
 
-/** A phone can reach the gateway: it runs and listens beyond this machine. */
+/** A phone can reach the gateway: it runs and listens beyond this machine (or has a Public Origin URL). */
 export function phoneReachable(status: GatewayStatusPayload | null | undefined): boolean {
-  return Boolean(status?.enabled) && bindChoiceOf(status) !== 'loop';
+  if (!status?.enabled) return false;
+  if (typeof status.publicOrigin === 'string' && status.publicOrigin.trim().length > 0) {
+    return true;
+  }
+  return bindChoiceOf(status) !== 'loop';
 }
 
-/** The address a phone should use (for display): the bound host, or a LAN/Tailscale one for 0.0.0.0. */
+/** The address a phone should use (for display): Public Origin URL if set, else the bound host, or a LAN/Tailscale one for 0.0.0.0. */
 export function phoneAddress(status: GatewayStatusPayload | null | undefined): string {
   if (!status) return '';
+  const origin = typeof status.publicOrigin === 'string' ? status.publicOrigin.trim().replace(/\/+$/, '') : '';
+  if (origin) return origin;
   const port = status.port || 7341;
   const choice = bindChoiceOf(status);
   if (choice === 'all') {

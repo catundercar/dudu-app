@@ -22,12 +22,29 @@ const WIN_PYTHON_EMBED_URL: &str =
 const WIN_MINGIT_URL: &str =
     "https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.2/MinGit-2.47.1.2-64-bit.zip";
 
-#[cfg(target_arch = "x86_64")]
-const MAC_PYTHON_STANDALONE_URL: &str =
+const MAC_X86_64_PYTHON_STANDALONE_URL: &str =
     "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.12.16%2B20261124-x86_64-apple-darwin-install_only_stripped.tar.gz";
-#[cfg(not(target_arch = "x86_64"))]
-const MAC_PYTHON_STANDALONE_URL: &str =
+const MAC_AARCH64_PYTHON_STANDALONE_URL: &str =
     "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.12.16%2B20261124-aarch64-apple-darwin-install_only_stripped.tar.gz";
+const LINUX_X86_64_PYTHON_STANDALONE_URL: &str =
+    "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.12.16%2B20261124-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz";
+const LINUX_AARCH64_PYTHON_STANDALONE_URL: &str =
+    "https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.12.16%2B20261124-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz";
+
+/// Resolve the `python-build-standalone` download URL for a Unix target (`OS` + `ARCH`).
+/// Returns `Err` for unsupported targets instead of downloading a binary for the wrong OS.
+pub fn unix_python_standalone_url(os: &str, arch: &str) -> Result<&'static str, String> {
+    match (os, arch) {
+        ("macos", "x86_64") => Ok(MAC_X86_64_PYTHON_STANDALONE_URL),
+        ("macos", "aarch64") => Ok(MAC_AARCH64_PYTHON_STANDALONE_URL),
+        ("linux", "x86_64") => Ok(LINUX_X86_64_PYTHON_STANDALONE_URL),
+        ("linux", "aarch64") => Ok(LINUX_AARCH64_PYTHON_STANDALONE_URL),
+        _ => Err(format!(
+            "unsupported platform ({}/{}) for standalone Python download; install Python 3.9+ with your system package manager",
+            os, arch
+        )),
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -183,8 +200,10 @@ async fn install_python_runtime(env: &ResolvedEnv) -> Result<(bool, String, bool
 
     #[cfg(not(target_os = "windows"))]
     {
+        let download_url =
+            unix_python_standalone_url(std::env::consts::OS, std::env::consts::ARCH)?;
         let archive = data_dir.join("downloads").join("python-3.12-standalone.tar.gz");
-        download_to_file(MAC_PYTHON_STANDALONE_URL, &archive).await?;
+        download_to_file(download_url, &archive).await?;
         tokio::fs::create_dir_all(&py_dir)
             .await
             .map_err(|e| format!("failed creating {}: {}", py_dir.display(), e))?;
@@ -383,5 +402,28 @@ mod tests {
     fn test_managed_dudu_data_dir_resolves_under_home() {
         let dir = managed_dudu_data_dir(Path::new("/tmp/dudu-user"));
         assert!(dir.to_string_lossy().ends_with("dudu"));
+    }
+
+    #[test]
+    fn test_unix_python_standalone_url_selects_matching_os_and_arch() {
+        let mac_x64 = unix_python_standalone_url("macos", "x86_64").unwrap();
+        assert!(mac_x64.contains("x86_64-apple-darwin"));
+
+        let mac_arm = unix_python_standalone_url("macos", "aarch64").unwrap();
+        assert!(mac_arm.contains("aarch64-apple-darwin"));
+
+        let linux_x64 = unix_python_standalone_url("linux", "x86_64").unwrap();
+        assert!(linux_x64.contains("x86_64-unknown-linux-gnu"));
+        assert!(!linux_x64.contains("apple-darwin"));
+
+        let linux_arm = unix_python_standalone_url("linux", "aarch64").unwrap();
+        assert!(linux_arm.contains("aarch64-unknown-linux-gnu"));
+        assert!(!linux_arm.contains("apple-darwin"));
+
+        let err = unix_python_standalone_url("freebsd", "x86_64").unwrap_err();
+        assert!(err.contains("freebsd/x86_64"));
+
+        let err_arch = unix_python_standalone_url("linux", "riscv64").unwrap_err();
+        assert!(err_arch.contains("linux/riscv64"));
     }
 }

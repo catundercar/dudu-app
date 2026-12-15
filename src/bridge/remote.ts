@@ -37,6 +37,8 @@ import type {
   WorkbenchFramePayload,
   WorkbenchMirrorSessionsResponse,
   WorkbenchPtyConnection,
+  HcMachineOutcome,
+  HcMachineTestResult,
 } from './types';
 
 export interface RemoteHcStreamEventPayload {
@@ -75,6 +77,8 @@ const IMAGE_DOWNSCALE_THRESHOLD_BYTES = 5 * 1024 * 1024;
 const IMAGE_MAX_DIMENSION_PX = 2560;
 export const MAX_ATTACHMENT_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const ATTACHMENT_UPLOAD_TIMEOUT_MS = 60_000;
+export const DEFAULT_GATEWAY_GET_TIMEOUT_MS = 15_000;
+export const TOKEN_QUERY_TIMEOUT_MS = 60_000;
 
 // In-memory storage fallback for Node 26 experimental localStorage, SSR, or restricted WebViews
 const memoryStorage = new Map<string, string>();
@@ -1074,12 +1078,66 @@ export function setActiveHostId(id: string): void {
   }
 }
 
+export interface RemoteHostRevokeResult {
+  remoteRevoked: boolean;
+  reason: 'ok' | 'already_revoked' | 'unsupported' | 'offline' | 'no_token';
+}
+
+/**
+ * Best-effort self-revocation of this device's Bearer token on the target host (`POST /api/v1/unpair`).
+ * Never throws; offline or older hosts return `{ remoteRevoked: false, reason }`.
+ */
+export async function revokeRemoteHostToken(
+  hostOrId: RemoteHostProfile | string,
+  timeoutMs = 4000,
+): Promise<RemoteHostRevokeResult> {
+  const host =
+    typeof hostOrId === 'string'
+      ? listRemoteHosts().find((h) => h.id === hostOrId) ?? null
+      : hostOrId;
+  const baseUrl = host?.baseUrl ? normalizeGatewayUrl(host.baseUrl) : '';
+  const token = String(host?.token ?? '').trim();
+  if (!baseUrl || !token) {
+    return { remoteRevoked: false, reason: 'no_token' };
+  }
+
+  try {
+    const res = await gatewayTransportFetch(
+      `${baseUrl}/api/v1/unpair`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      },
+      timeoutMs,
+    );
+    if (res.ok) {
+      return { remoteRevoked: true, reason: 'ok' };
+    }
+    if (res.status === 401) {
+      return { remoteRevoked: true, reason: 'already_revoked' };
+    }
+    if (res.status === 404 || res.status === 405) {
+      return { remoteRevoked: false, reason: 'unsupported' };
+    }
+    return { remoteRevoked: false, reason: 'offline' };
+  } catch {
+    return { remoteRevoked: false, reason: 'offline' };
+  }
+}
+
 export function removeRemoteHost(id: string): void {
   const wasActive = getActiveHostId() === id;
   const remaining = listRemoteHosts().filter((h) => h.id !== id);
   persistRemoteHosts(remaining);
   lastSeqByHost.delete(id);
   clearEtagCacheForHost(id);
+
+  if (wsConnectedHostId === id) {
+    closeRemoteWebSocket();
+  }
 
   if (wasActive) {
     clearHttpReachability();
@@ -1090,6 +1148,18 @@ export function removeRemoteHost(id: string): void {
       setActiveHostId('local');
     }
   }
+}
+
+/**
+ * Best-effort revoke this client's Bearer token on the remote host, then remove the host locally.
+ */
+export async function unpairAndRemoveRemoteHost(
+  id: string,
+  timeoutMs = 4000,
+): Promise<RemoteHostRevokeResult> {
+  const result = await revokeRemoteHostToken(id, timeoutMs);
+  removeRemoteHost(id);
+  return result;
 }
 
 function touchHostConnectedAt(hostId: string): void {
@@ -1356,6 +1426,8 @@ async function gatewayFetchJson<T>(
   const requestScope = httpReachability;
 
   const method = init.method ?? (init.body !== undefined ? 'POST' : 'GET');
+  const timeoutMs =
+    init.timeoutMs ?? (method === 'GET' ? DEFAULT_GATEWAY_GET_TIMEOUT_MS : undefined);
   const cacheKey = method === 'GET' && !init.bypassEtagCache ? etagCacheKey(host, path) : null;
   const cached = cacheKey ? etagResponseCache.get(cacheKey) : undefined;
   const headers: Record<string, string> = {
@@ -1378,7 +1450,7 @@ async function gatewayFetchJson<T>(
   const res = await gatewayTransportFetch(
     `${host.baseUrl}${path}`,
     { method, headers, body: serializedBody },
-    init.timeoutMs,
+    timeoutMs,
   );
 
   const isCurrentRequest = () => requestScope === httpReachability && isActiveEndpoint(host);
@@ -1507,7 +1579,12 @@ export async function remoteTokenQuery(
   const path = qs ? `/api/v1/tokens?${qs}` : '/api/v1/tokens';
 
   try {
-    return unpackTokenResponse(await gatewayFetchJson(path, { method: 'GET' }));
+    return unpackTokenResponse(
+      await gatewayFetchJson(path, {
+        method: 'GET',
+        timeoutMs: TOKEN_QUERY_TIMEOUT_MS,
+      }),
+    );
   } catch (err) {
     if (err instanceof GatewayHttpError && err.status === 404) {
       const cliArgs = [
@@ -1771,6 +1848,59 @@ export async function remoteHcTerminals(all = false): Promise<HcListPayload> {
   }
   const query = all ? '?all=true' : '?all=false';
   return gatewayFetchJson<HcListPayload>(`/api/v1/hc/terminals${query}`, { method: 'GET' });
+}
+
+function machineCallFailed<T>(err: unknown): HcMachineOutcome<T> {
+  return { ok: false, error: { kind: 'failed', message: err instanceof Error ? err.message : String(err) } };
+}
+
+/** Remote machines of the paired host. Writes are refused unless the caller owns that host. */
+export async function remoteHcMachineCall<T = unknown>(
+  path: 'add' | 'rename' | 'remove' | 'update',
+  body: Record<string, unknown>,
+): Promise<HcMachineOutcome<T>> {
+  if (!getActiveRemoteHost()) {
+    return { ok: false, error: { kind: 'failed', message: 'Not paired with a remote dudu host' } };
+  }
+  try {
+    return await gatewayFetchJson<HcMachineOutcome<T>>(`/api/v1/hc/machines/${path}`, { method: 'POST', body });
+  } catch (err) {
+    return machineCallFailed<T>(err);
+  }
+}
+
+export async function remoteHcMachineList(): Promise<HcMachineOutcome> {
+  if (!getActiveRemoteHost()) {
+    return { ok: false, error: { kind: 'failed', message: 'Not paired with a remote dudu host' } };
+  }
+  try {
+    return await gatewayFetchJson<HcMachineOutcome>('/api/v1/hc/machines', { method: 'GET' });
+  } catch (err) {
+    return machineCallFailed(err);
+  }
+}
+
+export async function remoteHcMachineTest(machine: string): Promise<HcMachineTestResult> {
+  const failed = (message: string): HcMachineTestResult => ({
+    machine,
+    state: null,
+    why: null,
+    version: null,
+    reachable: false,
+    latencyMs: null,
+    git: null,
+    pmlib: null,
+    error: { kind: 'failed', message },
+  });
+  if (!getActiveRemoteHost()) return failed('Not paired with a remote dudu host');
+  try {
+    return await gatewayFetchJson<HcMachineTestResult>('/api/v1/hc/machines/test', {
+      method: 'POST',
+      body: { machine },
+    });
+  } catch (err) {
+    return failed(err instanceof Error ? err.message : String(err));
+  }
 }
 
 export async function remoteHcRead(terminal: string, lines?: number): Promise<HcReadResult> {
@@ -2937,6 +3067,8 @@ export const remoteGatewayBridge = {
   addOrUpdateRemoteHost,
   updateRemoteHost,
   removeRemoteHost,
+  revokeRemoteHostToken,
+  unpairAndRemoveRemoteHost,
   getConnectionStatus,
   onConnectionStatusChange,
   checkGatewayHealth,

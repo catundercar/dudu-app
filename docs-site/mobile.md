@@ -41,8 +41,8 @@ On the **Mobile Pairing & Gateway** tab:
 5. Optionally set a **Host Display Name**.
 6. Click **Apply**.
 
-::: warning Pick the address before you generate a code
-The pairing code contains the address the phone should use. If the bind address is still `127.0.0.1` and there is no Public Origin URL, the code points at `127.0.0.1`, which a phone cannot reach.
+::: tip Pick a reachable address before pairing
+While **Bind Address** is `127.0.0.1` and **Public Origin URL** is empty, **Generate Pairing Code** is disabled because a phone cannot reach `127.0.0.1`. Pick a Tailscale or LAN address (or enter a Public Origin URL) first; the warning banner also offers one-click switching when Tailscale or LAN addresses are detected.
 :::
 
 The address in the code is chosen like this: the Public Origin URL if set; otherwise, for `0.0.0.0`, the first Tailscale address, then the first LAN address; otherwise the bind address itself. With `0.0.0.0` the code also carries a second address (a LAN or Tailscale one) that the phone tries if the first fails.
@@ -91,7 +91,7 @@ On iPad you can swipe in from the edges to open the sidebar and the workbench.
 
 The phone can keep several hosts. **Manage hosts** on the home screen opens **Hosts & Pairing**, where you switch, edit or remove saved hosts and pair new ones.
 
-Removing a host on the phone only forgets it on the phone. To cut the device off, revoke it on the host as well: **Revoke** in **Connected Clients**, or `dudu-daemon devices revoke <id>`. A revoked device is rejected immediately. Neither action asks for confirmation.
+Removing a host on the phone asks for confirmation and revokes this device's token on the host before removing it locally. If the host is offline or unreachable at the time, revoke the device on the host once it is back online: **Revoke** in **Connected Clients** (which also asks for confirmation), or `dudu-daemon devices revoke <id>`. A revoked device is rejected immediately.
 
 ## Another computer as a client
 

@@ -59,14 +59,14 @@ function gatewayStatus(over: Partial<GatewayStatusPayload> = {}): GatewayStatusP
   } as unknown as GatewayStatusPayload;
 }
 
-function mockHost(pms: Partial<PmRecord>[]) {
+function mockHost(pms: Partial<PmRecord>[], { platform = 'macos' }: { platform?: string } = {}) {
   const skills = new Set<string>();
   let gw = gatewayStatus();
   vi.spyOn(tauriBridge, 'isTauri').mockReturnValue(true);
   vi.spyOn(tauriBridge, 'isIosOrMobilePlatform').mockReturnValue(false);
   vi.spyOn(tauriBridge, 'isRemoteModeActive').mockReturnValue(false);
   vi.spyOn(tauriBridge, 'appBootstrap').mockResolvedValue({
-    platform: 'macos',
+    platform,
     homeDir: '/home/demo',
     ledgerHome: '/home/demo/.dudu',
     hcAvailable: true,
@@ -231,6 +231,34 @@ describe('Onboarding', () => {
     expect(rec.completedAt).toEqual(expect.any(Number));
   });
 
+  it('opens without waiting for the remote poll, with a window drag area clear of the traffic lights', async () => {
+    mockHost([]);
+    // A paired machine that never answers must not hold back the first-run setup.
+    vi.spyOn(tauriBridge, 'pmRemoteStates').mockReturnValue(new Promise(() => {}));
+    await mount();
+    expect(q('onboarding-shell-a')).toBeTruthy();
+    expect(q('onboarding-drag-a')?.hasAttribute('data-tauri-drag-region')).toBe(true);
+    expect(q('onboarding')?.hasAttribute('data-mac')).toBe(true);
+  });
+
+  it('does not open when the first project read fails and nothing is cached', async () => {
+    // An existing user whose ledger could not be read looks like a new one: leave them alone.
+    mockHost([]);
+    vi.spyOn(tauriBridge, 'pmState').mockRejectedValue(new Error('pmlib is not available'));
+    await mount();
+    expect(q('onboarding')).toBeNull();
+  });
+
+  it('drags shell B only from the macOS rail top, never over the main column', async () => {
+    mockHost([{ name: 'web', repo: '/home/demo/code/web' }], { platform: 'linux' });
+    await mount();
+    await click('open-quick-setup');
+    await flush(50);
+    expect(q('onboarding-shell-b')).toBeTruthy();
+    expect(q('onboarding')?.hasAttribute('data-mac')).toBe(false);
+    expect(q('onboarding-drag-b')).toBeNull();
+  });
+
   it('leaves an existing user alone and opens shell B from quick setup', async () => {
     mockHost([{ name: 'web', repo: '/home/demo/code/web' }]);
     await mount();
@@ -240,6 +268,8 @@ describe('Onboarding', () => {
     await flush(50);
     expect(q('onboarding-shell-b')).toBeTruthy();
     expect(q('onboarding-step-agents')).toBeTruthy();
+    expect(q('onboarding-drag-b')?.hasAttribute('data-tauri-drag-region')).toBe(true);
+    expect(q('onboarding-drag-b')?.parentElement?.tagName).toBe('ASIDE');
     expect(q('onboarding-preview')?.textContent).toContain('web');
 
     await click('onboarding-skip');

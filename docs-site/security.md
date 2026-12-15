@@ -16,8 +16,8 @@ Without a token, only the health check (`/api/v1/health`), the pairing endpoint 
 - Devices pair with a one-time **8-digit code** that expires after **5 minutes**. The code is stored only as a SHA-256 hash and compared in constant time.
 - **Brute-force lockout:** a code is voided after 5 wrong attempts, and 10 failures within 15 minutes lock all pairing for 15 minutes.
 - A successful pairing creates a random 256-bit **bearer token** for that device. The host stores only its SHA-256 hash. Remote requests must present it (`Authorization: Bearer <token>`, or a token on WebSocket connections).
-- List and revoke devices in the app (**Connected Clients** → **Revoke**) or with `dudu-daemon devices ls` / `dudu-daemon devices revoke <id>`. A revoked token is rejected immediately.
-- Removing a host on the phone does not revoke its token on the host. Revoke it on the host too.
+- List and revoke devices in the app (**Connected Clients** → **Revoke**, with confirmation) or with `dudu-daemon devices ls` / `dudu-daemon devices revoke <id>`. A revoked token is rejected immediately.
+- Removing a host on a paired client asks for confirmation and calls `POST /api/v1/unpair` to revoke that device's token on the host. If the host is offline at the time, revoke it on the host once it is back online.
 
 ## Secrets and approvals
 
