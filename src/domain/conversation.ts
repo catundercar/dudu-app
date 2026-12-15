@@ -665,6 +665,140 @@ export function stripInlineProtocolTail(text: string): string {
 
 const HC_OPEN_TAG_RE = /^<hc(?:\s[^>]*)?>/i;
 const HC_CLOSE_TAG_RE = /<\/hc>/i;
+const PASTED_OPEN_AT_START_RE = /^(?:\[Pasted text #\d+[^\]]*\][ \t]*(?:\n[ \t]*)?)?<pasted_content(?:\s[^>]*)?>/i;
+const PASTED_TAG_SCAN_RE = /<(\/?)pasted_content(?:\s[^>]*)?>/gi;
+const LEADING_IMAGE_MARKS_RE = /^(?:[ \t]*\[Image #\d+\][ \t]*(?:\n[ \t]*)?)+/;
+const TRAILING_IMAGE_MARKS_RE = /(?:\n?[ \t]*\[Image #\d+\][ \t]*)+$/;
+const PASTED_ECHO_DEDUP_WINDOW_MS = 10 * 60_000;
+const ATTACHMENT_ECHO_DEDUP_WINDOW_MS = 2 * 60_000;
+const ECHO_DEDUP_CLOCK_SKEW_MS = 5_000;
+
+/**
+ * Unwraps a string consisting solely of one or more balanced `<pasted_content ...>...</pasted_content>`
+ * CLI bracketed-paste wrappers (optionally preceded by `[Pasted text #N ...]`), leaving inner prose,
+ * fenced code blocks, inline code, unclosed tags, or mixed text untouched.
+ */
+function unwrapBalancedPastedBlocks(input: string): { text: string; stripped: boolean } {
+  let current = input.trim();
+  let stripped = false;
+
+  for (let pass = 0; pass < 8; pass++) {
+    if (!current || !PASTED_OPEN_AT_START_RE.test(current)) break;
+
+    let pos = 0;
+    const segments: string[] = [];
+    let ok = true;
+
+    while (pos < current.length) {
+      while (pos < current.length && /\s/.test(current[pos])) pos++;
+      if (pos >= current.length) break;
+
+      const openMatch = PASTED_OPEN_AT_START_RE.exec(current.slice(pos));
+      if (!openMatch) {
+        ok = false;
+        break;
+      }
+
+      const contentStart = pos + openMatch[0].length;
+      PASTED_TAG_SCAN_RE.lastIndex = contentStart;
+      let depth = 1;
+      let closeStart = -1;
+      let closeEnd = -1;
+      let tagMatch: RegExpExecArray | null;
+      while ((tagMatch = PASTED_TAG_SCAN_RE.exec(current)) !== null) {
+        if (tagMatch[1] === '/') {
+          depth -= 1;
+          if (depth === 0) {
+            closeStart = tagMatch.index;
+            closeEnd = tagMatch.index + tagMatch[0].length;
+            break;
+          }
+        } else {
+          depth += 1;
+        }
+      }
+
+      if (depth !== 0 || closeStart < 0) {
+        ok = false;
+        break;
+      }
+
+      segments.push(current.slice(contentStart, closeStart).trim());
+      pos = closeEnd;
+    }
+
+    if (!ok || !segments.length) break;
+    stripped = true;
+    const next = segments.filter(Boolean).join('\n');
+    if (next === current) break;
+    current = next;
+  }
+
+  return { text: current, stripped };
+}
+
+/**
+ * Strips outermost `<pasted_content ...>...</pasted_content>` wrappers while also handling
+ * leading/trailing `[Image #N]` markers or trailing absolute attachment path lines that a CLI
+ * may place outside the paste wrapper.
+ */
+function stripPastedContentWrapper(raw: string): { text: string; stripped: boolean } {
+  const trimmed = raw.trim();
+  if (!trimmed || !/<pasted_content(?:\s|>)/i.test(trimmed)) {
+    return { text: trimmed, stripped: false };
+  }
+
+  const direct = unwrapBalancedPastedBlocks(trimmed);
+  if (direct.stripped) return direct;
+
+  let core = trimmed;
+  let leadImages = '';
+  const leadMatch = LEADING_IMAGE_MARKS_RE.exec(core);
+  if (leadMatch) {
+    leadImages = leadMatch[0];
+    core = core.slice(leadMatch[0].length).trimStart();
+  }
+
+  let fileSuffix = '';
+  const lines = core.split('\n');
+  let cut = lines.length;
+  while (cut > 0 && isAbsoluteAttachmentPath(lines[cut - 1])) cut--;
+  if (cut < lines.length && cut > 0) {
+    const trailingPaths = lines.slice(cut).join('\n');
+    let bodyEnd = cut;
+    let hadBlankLine = false;
+    while (bodyEnd > 0 && !lines[bodyEnd - 1].trim()) {
+      bodyEnd--;
+      hadBlankLine = true;
+    }
+    if (bodyEnd > 0) {
+      core = lines.slice(0, bodyEnd).join('\n').trimEnd();
+      fileSuffix = `${hadBlankLine ? '\n\n' : '\n'}${trailingPaths}`;
+    }
+  }
+
+  let trailImages = '';
+  const trailMatch = TRAILING_IMAGE_MARKS_RE.exec(core);
+  if (trailMatch) {
+    trailImages = trailMatch[0];
+    core = core.slice(0, trailMatch.index).trimEnd();
+  }
+
+  const inner = unwrapBalancedPastedBlocks(core);
+  if (!inner.stripped) return { text: trimmed, stripped: false };
+
+  let rebuilt = inner.text;
+  if (leadImages) {
+    rebuilt = rebuilt ? `${leadImages}${rebuilt}` : leadImages.trim();
+  }
+  if (trailImages) {
+    rebuilt = rebuilt ? `${rebuilt}${trailImages}` : trailImages.trim();
+  }
+  if (fileSuffix) {
+    rebuilt = rebuilt ? `${rebuilt}${fileSuffix}` : fileSuffix.trim();
+  }
+  return { text: rebuilt.trim(), stripped: true };
+}
 
 /**
  * Returns true when the entire trimmed message consists solely of one or more complete
@@ -690,29 +824,80 @@ export function isInternalHcNotification(raw?: string | null): boolean {
   return count > 0;
 }
 
+function inspectUserMessageEnvelope(raw?: string | null): { text: string; hadPastedWrapper: boolean } {
+  let text = String(raw ?? '').replace(/\r\n?/g, '\n');
+  if (!text.trim()) return { text: '', hadPastedWrapper: false };
+
+  text = text.replace(INTERNAL_PM_PROTOCOL_TAIL_RE, '');
+  text = stripEmbeddedEnvAnchors(text);
+
+  const unwrapped = stripPastedContentWrapper(text);
+  text = unwrapped.text;
+  if (unwrapped.stripped && text) {
+    text = text.replace(INTERNAL_PM_PROTOCOL_TAIL_RE, '');
+    text = stripEmbeddedEnvAnchors(text);
+  }
+
+  const trimmed = text.trim();
+  if (isInternalHcNotification(trimmed)) {
+    return { text: '', hadPastedWrapper: unwrapped.stripped };
+  }
+  return { text: trimmed, hadPastedWrapper: unwrapped.stripped };
+}
+
 /**
- * Defensively strips leaked internal protocol headers from a user message before display or matching:
+ * Defensively strips leaked internal protocol headers and CLI paste wrappers from a user message
+ * before display or matching:
  * 1. Leading, inline, or trailing `#env_<hex>_<hex>` anchor markers (preserving a single newline separator
  *    when two queued user messages were glued together with an inline `#env_...` anchor).
  * 2. Inline or trailing internal `pm.py` protocol injection blocks carrying a real `#env_<hex>_<hex>` anchor
  *    (such as `[from pm.py supervisor #env_...]` or `[from pm.py deliver] ... #env_...`), including when
  *    concatenated directly onto user text without a newline.
- * 3. Standalone internal terminal notifications wrapped entirely in `<hc>...</hc>` or `<hc ...>...</hc>`.
+ * 3. Outermost CLI bracketed-paste wrappers (`<pasted_content ...>...</pasted_content>`), including when
+ *    accompanied by `[Pasted text #N ...]`, `[Image #N]`, or trailing attachment path lines.
+ * 4. Standalone internal terminal notifications wrapped entirely in `<hc>...</hc>` or `<hc ...>...</hc>`.
  *
- * Normal user bracket text (e.g. `[TODO]`, `[方括号]`), prose mentioning literal `[from pm.py supervisor]`
- * or `<hc>`, and non-anchor `#env_...` tokens are left untouched.
+ * Normal user bracket text (e.g. `[TODO]`, `[方括号]`), prose or code blocks mentioning literal
+ * `[from pm.py supervisor]`, `<hc>`, or `<pasted_content>`, and non-anchor `#env_...` tokens are left untouched.
  * Returns `''` when the entire message was an internal protocol injection or `<hc>` notification.
  */
 export function stripUserMessageEnvelope(raw?: string | null): string {
-  let text = String(raw ?? '').replace(/\r\n?/g, '\n');
-  if (!text.trim()) return '';
+  return inspectUserMessageEnvelope(raw).text;
+}
 
-  text = text.replace(INTERNAL_PM_PROTOCOL_TAIL_RE, '');
-  text = stripEmbeddedEnvAnchors(text);
+function isDuplicateLoggedUserEcho(
+  prev: UserMessageBlock,
+  cur: {
+    rawText?: string | null;
+    sanitized: string;
+    hadPastedWrapper: boolean;
+    explicitIds: string[];
+    files: string[];
+    atMs?: number;
+  },
+): boolean {
+  const prevId = prev.msgId ? String(prev.msgId) : '';
+  const sameCausalId = Boolean(prevId && cur.explicitIds.length > 0 && cur.explicitIds.includes(prevId));
+  if (prevId && cur.explicitIds.length > 0 && !sameCausalId) return false;
 
-  const trimmed = text.trim();
-  if (isInternalHcNotification(trimmed)) return '';
-  return trimmed;
+  const isUntagged = cur.explicitIds.length === 0;
+  const isAttachmentStrippedEcho =
+    isUntagged &&
+    Boolean(prevId) &&
+    prev.files.length > 0 &&
+    (cur.files.length === 0 || /\[Image #\d+\]/.test(cur.sanitized));
+
+  if (!sameCausalId && !(isUntagged && cur.hadPastedWrapper) && !isAttachmentStrippedEcho) {
+    return false;
+  }
+
+  if (!sameCausalId && prev.atMs && cur.atMs) {
+    const delta = cur.atMs - prev.atMs;
+    const maxWindowMs = cur.hadPastedWrapper ? PASTED_ECHO_DEDUP_WINDOW_MS : ATTACHMENT_ECHO_DEDUP_WINDOW_MS;
+    if (delta < -ECHO_DEDUP_CLOCK_SKEW_MS || delta > maxWindowMs) return false;
+  }
+
+  return sameMessage(cur.rawText, prev.rawText);
 }
 
 function withoutImageMarks(message: string): string {
@@ -2672,20 +2857,50 @@ export function timeline(
 
     if (type === 'user' || type === 'pm') {
       if (type === 'user') {
-        const sanitized = stripUserMessageEnvelope(e.text);
+        const { text: sanitized, hadPastedWrapper } = inspectUserMessageEnvelope(e.text);
         if (!squash(sanitized)) continue;
+
+        const id = e.msg_id || e.client_msg_id;
+        const explicitIds = Array.isArray(e.msg_ids) && e.msg_ids.length
+          ? e.msg_ids.map(String)
+          : id ? [String(id)] : [];
+        const rawSaid = withoutImageMarks(sanitized).trim() || sanitized;
+        const { text: withoutFiles, files } = splitMessageAttachments(rawSaid);
+        const curAtMs = eventAtMsOf(e);
+
+        let prevIdx = flat.length - 1;
+        while (prevIdx >= 0 && flat[prevIdx].kind === 'day') prevIdx--;
+        const prevBlock = prevIdx >= 0 ? flat[prevIdx] : undefined;
+        if (
+          prevBlock?.kind === 'user' &&
+          !prevBlock.pending &&
+          !prevBlock.key.startsWith('pending:') &&
+          isDuplicateLoggedUserEcho(prevBlock, {
+            rawText: e.text,
+            sanitized,
+            hadPastedWrapper,
+            explicitIds,
+            files,
+            atMs: curAtMs,
+          })
+        ) {
+          if (!prevBlock.files.length && files.length) {
+            prevBlock.files = files;
+          }
+          continue;
+        }
+
         flushPendingBefore(e);
         ensureDay(eventDayOf(e));
 
-        const id = e.msg_id || e.client_msg_id;
-        const ids = Array.isArray(e.msg_ids) && e.msg_ids.length ? e.msg_ids.map(String)
-          : id ? [String(id)] : currentEchoIds.get(e) ?? opts.legacyIdsByKey?.get(legacyKeys?.get(ei) ?? '') ?? [];
+        const ids = explicitIds.length
+          ? explicitIds
+          : currentEchoIds.get(e) ?? opts.legacyIdsByKey?.get(legacyKeys?.get(ei) ?? '') ?? [];
         const stages = ids.map(id => opts.deliveryById?.get(id));
         // A coalesced row is read only once every message in it was consumed.
         const deliveryStage = stages.includes('pmEndpointGone') ? 'pmEndpointGone'
           : stages.find(stage => stage && stage !== 'pmRead') ??
             (stages.length && stages.every(stage => stage === 'pmRead') ? 'pmRead' : undefined);
-        const rawSaid = withoutImageMarks(sanitized).trim() || sanitized;
         const words = squash(rawSaid);
         let hitCard: QuestionCardPart | null = null;
         let hitOptIdx = -1;
@@ -2708,13 +2923,12 @@ export function timeline(
           if (named) answers = named.key;
         }
 
-        const { text: withoutFiles, files } = splitMessageAttachments(rawSaid);
         const { text: cleanBody, quotes } = splitQuotedMessage(withoutFiles);
         flat.push({
           kind: 'user',
           key: makeKey(e, 'user'),
           at: String(e.at ?? e.ts ?? ''),
-          atMs: eventAtMsOf(e),
+          atMs: curAtMs,
           rawText: sanitized,
           text: cleanBody,
           quotes,
