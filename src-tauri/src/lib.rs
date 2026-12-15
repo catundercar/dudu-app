@@ -57,6 +57,11 @@ pub mod net_client {
         pub body: String,
     }
 
+    fn is_cgnat_v4(ip: std::net::Ipv4Addr) -> bool {
+        let [a, b, ..] = ip.octets();
+        a == 100 && (64..=127).contains(&b)
+    }
+
     fn direct_gateway(url: &reqwest::Url) -> bool {
         let Some(host) = url.host_str() else {
             return false;
@@ -67,7 +72,7 @@ pub mod net_client {
             .parse::<std::net::IpAddr>()
         {
             Ok(std::net::IpAddr::V4(ip)) => {
-                ip.is_private() || ip.is_loopback() || ip.is_link_local()
+                ip.is_private() || ip.is_loopback() || ip.is_link_local() || is_cgnat_v4(ip)
             }
             Ok(std::net::IpAddr::V6(ip)) => {
                 ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local()
@@ -85,14 +90,21 @@ pub mod net_client {
             "host-a.local.",
             &Ipv4Addr::LOCALHOST.to_string(),
             &format!("[{}]", Ipv6Addr::LOCALHOST),
+            "100.64.0.1",
+            "100.100.100.100",
+            "100.127.255.254",
         ] {
-            assert!(direct_gateway(
-                &reqwest::Url::parse(&format!("https://{host}")).unwrap()
-            ));
+            assert!(
+                direct_gateway(&reqwest::Url::parse(&format!("https://{host}")).unwrap()),
+                "expected direct_gateway=true for {host}"
+            );
         }
-        assert!(!direct_gateway(
-            &reqwest::Url::parse("https://host-a.example").unwrap()
-        ));
+        for host in ["host-a.example", "100.63.255.254", "100.128.0.1"] {
+            assert!(
+                !direct_gateway(&reqwest::Url::parse(&format!("https://{host}")).unwrap()),
+                "expected direct_gateway=false for {host}"
+            );
+        }
     }
 
     fn shared_gateway_http_client(url: &reqwest::Url) -> Result<&'static reqwest::Client, String> {
