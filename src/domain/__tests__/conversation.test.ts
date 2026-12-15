@@ -1244,4 +1244,176 @@ describe('conversation timeline, pending reconciliation & question bell', () => 
     expect(trailingTurns[0].reply?.folded).toBe(false);
     expect(newestReply(trailingReloadBlocks)).toBe(trailingTurns[0].reply?.key);
   });
+
+  it('strips outermost <pasted_content> wrappers safely while preserving code blocks and prose', () => {
+    const body = 'Please review these items:\n1. First item\n   - nested detail\n2. Second item';
+
+    expect(stripUserMessageEnvelope(`<pasted_content id="a1b2">\n${body}\n</pasted_content>`)).toBe(body);
+    expect(stripUserMessageEnvelope(`<pasted_content id="a1b2">\n${body}\n</pasted_content id="a1b2">`)).toBe(body);
+    expect(stripUserMessageEnvelope(`<pasted_content>\n${body}\n</pasted_content>`)).toBe(body);
+    expect(
+      stripUserMessageEnvelope(`[Pasted text #1 +12 lines]\n<pasted_content id="c3d4">\n${body}\n</pasted_content id="c3d4">`),
+    ).toBe(body);
+    expect(
+      stripUserMessageEnvelope(`[Image #1] <pasted_content id="e5f6">\n${body}\n</pasted_content>`),
+    ).toBe(`[Image #1] ${body}`);
+    expect(
+      stripUserMessageEnvelope(`<pasted_content id="e5f6">\n${body}\n</pasted_content>\n\n/tmp/sample/screenshot.png`),
+    ).toBe(`${body}\n\n/tmp/sample/screenshot.png`);
+    expect(
+      stripUserMessageEnvelope(`<pasted_content id="e5f6">\n${body}\n</pasted_content>\n/tmp/sample/screenshot.png`),
+    ).toBe(`${body}\n/tmp/sample/screenshot.png`);
+    expect(
+      stripUserMessageEnvelope(`#env_01a256009cb1_fc677be5\n<pasted_content id="e5f6">\n${body}\n</pasted_content>`),
+    ).toBe(body);
+    expect(
+      stripUserMessageEnvelope(`<pasted_content id="e5f6">\n#env_01a256009cb1_fc677be5\n${body}\n</pasted_content>`),
+    ).toBe(body);
+    expect(
+      stripUserMessageEnvelope('<pasted_content id="e5f6">\n<hc>t17m exited (exit 0)</hc>\n</pasted_content>'),
+    ).toBe('');
+    expect(
+      stripUserMessageEnvelope(
+        '<pasted_content id="outer">\nCheck why <pasted_content>inner</pasted_content> appeared\n</pasted_content>',
+      ),
+    ).toBe('Check why <pasted_content>inner</pasted_content> appeared');
+    expect(
+      stripUserMessageEnvelope('<pasted_content id="p1">part one</pasted_content>\n<pasted_content id="p2">part two</pasted_content>'),
+    ).toBe('part one\npart two');
+
+    const preservedSamples = [
+      '```xml\n<pasted_content id="1">sample</pasted_content>\n```',
+      'Inline `<pasted_content id="1">sample</pasted_content>` mention',
+      'Why did <pasted_content id="1">sample</pasted_content> show up in chat?',
+      '<pasted_content>first</pasted_content> and <pasted_content>second</pasted_content>',
+      '<pasted_content id="1">unclosed literal example',
+      '<pasted_content_extra>keep me</pasted_content_extra>',
+    ];
+    for (const sample of preservedSamples) {
+      expect(stripUserMessageEnvelope(sample), sample).toBe(sample);
+    }
+  });
+
+  it('deduplicates <pasted_content> backflow against UI-sent user messages and pending sends while preserving attachments and delivery stage', () => {
+    const attachment = '/tmp/sample/capture.png';
+    const sentBody = 'Check these two points:\n1. First point\n   - detail A\n2. Second point';
+    const sentWire = `${sentBody}\n\n${attachment}`;
+    const pastedEchoDifferentIndent =
+      '<pasted_content id="89ab">\nCheck these two points:\n1. First point\n  - detail A\n2. Second point\n</pasted_content>';
+
+    // Pending send reconciliation matches <pasted_content> echo (with whitespace/indentation differences and stripped path).
+    expect(sameMessage(pastedEchoDifferentIndent, sentWire)).toBe(true);
+    expect(
+      sameMessage(`${pastedEchoDifferentIndent}\n\n/tmp/sample/other.png`, sentWire),
+    ).toBe(false);
+
+    const pending: PendingMessage = {
+      id: 'p-paste-1',
+      clientMsgId: 'u-paste-1',
+      text: sentWire,
+      files: [attachment],
+      status: 'delivered',
+      deliveryStage: 'pmWaitingPickup',
+      sentAt: 1_700_300_000_000,
+    };
+    const reconciled = reconcilePendingSends(
+      [pending],
+      [{ type: 'user', text: pastedEchoDifferentIndent, at_ms: 1_700_300_002_000 }],
+      [],
+      1_700_300_003_000,
+    );
+    expect(reconciled.settled).toEqual([pending]);
+    expect(reconciled.pending).toEqual([]);
+
+    // Timeline deduplicates consecutive backflow echo in conversation.jsonl while keeping attachments and deliveryStage.
+    const events: LedgerEvent[] = [
+      {
+        type: 'user',
+        msg_id: 'u-paste-1',
+        at: '2026-12-14 23:59:58',
+        text: sentWire,
+      },
+      {
+        type: 'user',
+        at: '2026-12-15 00:00:02',
+        text: pastedEchoDifferentIndent,
+      },
+      // Standalone pasted terminal message still renders cleanly without exposed tags.
+      {
+        type: 'user',
+        at: '2026-12-15 00:01:00',
+        text: '<pasted_content id="cd34">\nStandalone terminal paste\n</pasted_content id="cd34">',
+      },
+      // Distinct UI sends with identical text must both be preserved.
+      {
+        type: 'user',
+        msg_id: 'u-repeat-1',
+        at: '2026-12-15 00:02:00',
+        text: 'continue',
+      },
+      {
+        type: 'user',
+        msg_id: 'u-repeat-2',
+        at: '2026-12-15 00:02:05',
+        text: 'continue',
+      },
+    ];
+
+    const blocks = timeline(events, [], null, {
+      today: '2026-12-15',
+      lang: 'en',
+      deliveryById: new Map([['u-paste-1', 'pmWaitingPickup']]),
+    });
+    const userBlocks = blocks.filter((b) => b.kind === 'user');
+    expect(userBlocks).toHaveLength(4);
+    expect(userBlocks[0].text).toBe(sentBody);
+    expect(userBlocks[0].files).toEqual([attachment]);
+    expect(userBlocks[0].deliveryStage).toBe('pmWaitingPickup');
+    expect(userBlocks[0].msgId).toBe('u-paste-1');
+    expect(userBlocks[1].text).toBe('Standalone terminal paste');
+    expect(userBlocks[1].rawText).not.toContain('<pasted_content');
+    expect(userBlocks[2].text).toBe('continue');
+    expect(userBlocks[3].text).toBe('continue');
+
+    // Midnight backflow echo alone must not leave an orphan day divider when no later next-day event exists.
+    const midnightOnly = timeline(events.slice(0, 2), [], null, {
+      today: '2026-12-15',
+      lang: 'en',
+      deliveryById: new Map([['u-paste-1', 'pmWaitingPickup']]),
+    });
+    expect(midnightOnly.filter((b) => b.kind === 'day').map((d) => d.date)).toEqual(['2026-12-14']);
+    expect(midnightOnly.filter((b) => b.kind === 'user')).toHaveLength(1);
+
+    // Attachment-stripped untagged echo without <pasted_content> (e.g. short caption + [Image #1]) is also deduplicated,
+    // while a pasted message with the same text 30 minutes later (outside the dedup window) is preserved.
+    const edgeEvents: LedgerEvent[] = [
+      {
+        type: 'user',
+        msg_id: 'u-img-1',
+        at: '2026-12-15 10:00:00',
+        text: `Look at this screenshot\n\n${attachment}`,
+      },
+      {
+        type: 'user',
+        at: '2026-12-15 10:00:03',
+        text: '[Image #1] Look at this screenshot',
+      },
+      {
+        type: 'user',
+        at: '2026-12-15 10:30:00',
+        text: '<pasted_content id="later1">\nLook at this screenshot\n</pasted_content>',
+      },
+    ];
+    const edgeUsers = timeline(edgeEvents, [], null, {
+      today: '2026-12-15',
+      lang: 'en',
+      deliveryById: new Map([['u-img-1', 'pmDelivered']]),
+    }).filter((b) => b.kind === 'user');
+    expect(edgeUsers).toHaveLength(2);
+    expect(edgeUsers[0].text).toBe('Look at this screenshot');
+    expect(edgeUsers[0].files).toEqual([attachment]);
+    expect(edgeUsers[0].deliveryStage).toBe('pmDelivered');
+    expect(edgeUsers[1].text).toBe('Look at this screenshot');
+    expect(edgeUsers[1].files).toEqual([]);
+  });
 });
