@@ -72,6 +72,20 @@ function client() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// A build that has just become VALID in /builds can be unknown to other endpoints for a
+// short while: adding it to a group then answers 404 for that build id. Wait and try again.
+export async function retryNotFound(fn, { attempts = 10, waitMs = 60_000, wait = sleep, onWait = () => {} } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err.status !== 404 || attempt >= attempts) throw err;
+      onWait(err);
+      await wait(waitMs);
+    }
+  }
+}
+
 async function main() {
   const call = client();
   const bundleId = env('BUNDLE_ID');
@@ -115,7 +129,10 @@ async function main() {
     return;
   }
 
-  await call('POST', `/betaGroups/${group.id}/relationships/builds`, { data: [{ type: 'builds', id: build.id }] });
+  await retryNotFound(
+    () => call('POST', `/betaGroups/${group.id}/relationships/builds`, { data: [{ type: 'builds', id: build.id }] }),
+    { onWait: (err) => console.log(`build not yet known to the group endpoint, trying again in a minute: ${err.message}`) },
+  );
   console.log(`added to ${groupName}`);
 
   if (whatsNew) {
