@@ -130,8 +130,10 @@ async function main() {
   }
 
   await retryNotFound(
-    () => call('POST', `/betaGroups/${group.id}/relationships/builds`, { data: [{ type: 'builds', id: build.id }] }),
-    { onWait: (err) => console.log(`build not yet known to the group endpoint, trying again in a minute: ${err.message}`) },
+    // From the build's side. The group's side, POST /betaGroups/{id}/relationships/builds, answered
+    // 404 for builds 41 and 51 of 0.1.2 although both were ready; this call added build 51 at once.
+    () => call('POST', `/builds/${build.id}/relationships/betaGroups`, { data: [{ type: 'betaGroups', id: group.id }] }),
+    { onWait: (err) => console.log(`build not found when adding it to the group, trying again in a minute: ${err.message}`) },
   );
   console.log(`added to ${groupName}`);
 
