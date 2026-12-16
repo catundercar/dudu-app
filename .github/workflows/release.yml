@@ -84,7 +84,8 @@ jobs:
     # GitHub's macOS runners often have none free for 15 minutes, and the job is then cancelled.
     # Set the repository variable MACOS_RELEASE_RUNNER to a JSON list of labels, for example
     # ["self-hosted","macOS","ARM64","dudu-release"], to build on your own Mac; unset it to go back.
-    runs-on: ${{ fromJSON(vars.MACOS_RELEASE_RUNNER || '"macos-latest"') }}
+    # Only a tag push goes there: a manual run of this workflow stays on the hosted runner.
+    runs-on: ${{ fromJSON((github.event_name == 'push' && vars.MACOS_RELEASE_RUNNER) || '"macos-latest"') }}
     env:
       APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
       APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_ID }}
