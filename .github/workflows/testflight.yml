@@ -37,7 +37,10 @@ concurrency:
 
 jobs:
   testflight:
-    runs-on: macos-latest
+    # GitHub's macOS runners often have none free for 15 minutes, and the job is then cancelled.
+    # Set the repository variable MACOS_RELEASE_RUNNER to a JSON list of labels, for example
+    # ["self-hosted","macOS","ARM64","dudu-release"], to build on your own Mac; unset it to go back.
+    runs-on: ${{ fromJSON(vars.MACOS_RELEASE_RUNNER || '"macos-latest"') }}
     timeout-minutes: 120
     env:
       APPLE_DEVELOPMENT_TEAM: ${{ vars.APPLE_DEVELOPMENT_TEAM }}
@@ -85,12 +88,15 @@ jobs:
         env:
           KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
         run: |
-          dir="$HOME/.appstoreconnect/private_keys"
+          # Under the runner's temp folder, never the home folder: the runner may be a person's own Mac.
+          # altool looks for the key in API_PRIVATE_KEYS_DIR.
+          dir="$RUNNER_TEMP/appstoreconnect/private_keys"
           mkdir -p "$dir"
           key="$dir/AuthKey_${APPLE_API_KEY}.p8"
           printf '%s' "$KEY_P8" | base64 -d > "$key"
           chmod 600 "$key"
           echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+          echo "API_PRIVATE_KEYS_DIR=$dir" >> "$GITHUB_ENV"
 
       - name: Write third-party notices into the bundle
         run: npm run notices
@@ -146,4 +152,4 @@ jobs:
 
       - name: Remove the App Store Connect key
         if: always()
-        run: rm -rf "$HOME/.appstoreconnect"
+        run: rm -rf "$RUNNER_TEMP/appstoreconnect"
