@@ -237,32 +237,12 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   }, [previewOnly]);
 
   useEffect(() => {
-    onSheetOpenChange?.(quickDispatchOpen);
     if (quickDispatchOpen) {
       window.requestAnimationFrame(() => {
         quickTextareaRef.current?.focus();
       });
     }
-  }, [quickDispatchOpen, onSheetOpenChange]);
-
-  useEffect(() => {
-    if (previewOnly || !onRegisterBackHandler) return;
-    onRegisterBackHandler(() => {
-      if (quickCreatePickerCloseRef.current?.()) {
-        return true;
-      }
-      if (quickDispatchOpen) {
-        setQuickDispatchOpen(false);
-        return true;
-      }
-      if (homeSearchActive) {
-        closeHomeSearch();
-        return true;
-      }
-      return false;
-    });
-    return () => onRegisterBackHandler(null);
-  }, [previewOnly, onRegisterBackHandler, quickDispatchOpen, homeSearchActive, closeHomeSearch]);
+  }, [quickDispatchOpen]);
 
   // Left-edge swipe back prioritizes dismissing active Home Search state with zero residual state
   useEffect(() => {
@@ -763,7 +743,38 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   }, [activeRows, filter, settledTaskCountsByPm]);
 
   const tagList = useProjectTagList('mobile', activeRows, inboxRows);
-  const { filteredRows: filteredActiveRows, mode: effectiveProjectGroupMode } = tagList;
+  const {
+    filteredRows: filteredActiveRows, mode: effectiveProjectGroupMode,
+    editing: editingTags, edit: setTagTarget,
+  } = tagList;
+
+  useEffect(() => {
+    onSheetOpenChange?.(quickDispatchOpen || editingTags);
+  }, [quickDispatchOpen, editingTags, onSheetOpenChange]);
+
+  useEffect(() => {
+    if (previewOnly || !onRegisterBackHandler) return;
+    onRegisterBackHandler(() => {
+      if (editingTags) {
+        setTagTarget(null);
+        return true;
+      }
+      if (quickCreatePickerCloseRef.current?.()) {
+        return true;
+      }
+      if (quickDispatchOpen) {
+        setQuickDispatchOpen(false);
+        return true;
+      }
+      if (homeSearchActive) {
+        closeHomeSearch();
+        return true;
+      }
+      return false;
+    });
+    return () => onRegisterBackHandler(null);
+  }, [previewOnly, onRegisterBackHandler, editingTags, setTagTarget, quickDispatchOpen, homeSearchActive, closeHomeSearch]);
+
   const filteredProjectGroups = useMemo(
     () => groupProjectRows(filteredActiveRows, { settledCounts: settledTaskCountsByPm }),
     [filteredActiveRows, settledTaskCountsByPm],

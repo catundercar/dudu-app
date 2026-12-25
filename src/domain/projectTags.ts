@@ -2,7 +2,7 @@ import { groupProjectRows, type SidebarPmRow } from './board';
 
 // Project keys include the SSH machine, but are only unique within a gateway.
 export type ProjectTags = ReadonlyMap<string, readonly string[]>;
-const storageKey = (hostId: string) => `dudu.projects.tags.v1:${hostId}`;
+const storageKey = (scope: string) => `dudu.projects.tags.v1:${scope}`;
 
 export function normalizeTags(values: readonly unknown[]): string[] {
   const tags = new Map<string, string>();
@@ -14,10 +14,11 @@ export function normalizeTags(values: readonly unknown[]): string[] {
   return [...tags.values()];
 }
 
-export function readProjectTags(hostId: string): ProjectTags {
+export function readProjectTags(scope: string): ProjectTags {
   const tags = new Map<string, string[]>();
+  if (!scope) return tags;
   try {
-    const stored = JSON.parse(localStorage.getItem(storageKey(hostId)) || '{}');
+    const stored = JSON.parse(localStorage.getItem(storageKey(scope)) || '{}');
     if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return tags;
     for (const [key, values] of Object.entries(stored)) {
       if (!Array.isArray(values)) continue;
@@ -30,13 +31,13 @@ export function readProjectTags(hostId: string): ProjectTags {
   return tags;
 }
 
-export function saveProjectTags(hostId: string, key: string, values: string[]): ProjectTags {
-  const tags = new Map(readProjectTags(hostId));
+export function saveProjectTags(scope: string, key: string, values: string[]): ProjectTags {
+  const tags = new Map(readProjectTags(scope));
   const names = normalizeTags(values);
   if (names.length) tags.set(key, names);
   else tags.delete(key);
   // Let the editor report storage failures instead of silently losing changes.
-  localStorage.setItem(storageKey(hostId), JSON.stringify(Object.fromEntries(tags)));
+  localStorage.setItem(storageKey(scope), JSON.stringify(Object.fromEntries(tags)));
   return tags;
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleDot, Server, Tag, X } from 'lucide-react';
 import { hasRemoteProjectMachines, t, type SidebarPmRow } from '../../domain';
@@ -22,14 +22,14 @@ export function useProjectTagList(
   rows: SidebarPmRow[],
   visibleRows = rows,
 ) {
-  const { hostId, lang, projectTags, projectGroupMode, setProjectGroupMode, machines } = useApp();
+  const { projectTagScope, lang, projectTags, projectGroupMode, setProjectGroupMode, machines } = useApp();
   const mobile = surface === 'mobile';
   const [filter, setFilter] = useState<string | null>(null);
   const [target, setTarget] = useState<SidebarPmRow | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     setFilter(null);
     setTarget(null);
-  }, [hostId]);
+  }, [projectTagScope]);
   const names = useMemo(() => projectTagOptions(rows, projectTags), [rows, projectTags]);
   const hasMachines = useMemo(() => hasRemoteProjectMachines(rows, machines), [rows, machines]);
   const mode = !hasMachines && projectGroupMode === 'machine' ? 'status' : projectGroupMode;
@@ -114,10 +114,11 @@ export function useProjectTagList(
   }
 
   const editor = target && createPortal(
-    <TagEditor row={target} names={names} onClose={() => setTarget(null)} mobile={mobile} />,
+    <TagEditor key={JSON.stringify([projectTagScope, target.key])}
+      row={target} names={names} onClose={() => setTarget(null)} mobile={mobile} />,
     document.body,
   );
-  return { mode, controls, filteredRows, editor, editButton, edit: setTarget };
+  return { mode, controls, filteredRows, editor, editing: Boolean(target), editButton, edit: setTarget };
 }
 
 function TagEditor({ row, names, onClose, mobile }: {
@@ -125,6 +126,13 @@ function TagEditor({ row, names, onClose, mobile }: {
 }) {
   const { lang, projectTags, updateProjectTags } = useApp();
   const keyboard = useMobileKeyboard(mobile);
+  // The editor is portaled to body; don't let Tab activate another row behind it.
+  useLayoutEffect(() => {
+    const root = document.getElementById('root');
+    if (!root || root.inert) return;
+    root.inert = true;
+    return () => { root.inert = false; };
+  }, []);
   const [draft, setDraft] = useState(() => [...(projectTags.get(row.key) ?? [])]);
   const [input, setInput] = useState('');
   const [failed, setFailed] = useState(false);

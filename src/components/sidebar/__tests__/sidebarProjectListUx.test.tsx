@@ -27,6 +27,7 @@ import {
   writeProjectListGroupMode,
 } from '../../../domain';
 import { AppProvider } from '../../../state/AppContext';
+import { projectsSnapshotScope } from '../../../state/projectsSnapshotCache';
 import { readProjectTags, saveProjectTags } from '../../../domain/projectTags';
 import { MobileHomeView } from '../../mobile/MobileHomeView';
 import { Sidebar } from '../Sidebar';
@@ -1374,6 +1375,56 @@ describe('sidebar & mobile project list UX — stable order, grouping, attention
       expect(readProjectTags('b').get('pm-x')).toEqual(['Bug']);
     });
 
+    it('clears the editor and filter when the same host ID is pointed at a different gateway', async () => {
+      const id = 'host_gw.example_a_b';
+      let baseUrl = 'https://gw.example/a/b';
+      let epoch = 0;
+      const listeners = new Set<(hostId: string, epoch: number) => void>();
+      vi.spyOn(tauriBridge, 'getActiveHostId').mockReturnValue(id);
+      vi.spyOn(tauriBridge, 'getActiveHostEpoch').mockImplementation(() => epoch);
+      vi.spyOn(tauriBridge, 'listRemoteHosts').mockImplementation(() => [
+        { id, name: id, baseUrl, token: 'test', pairedAt: '' },
+      ]);
+      vi.spyOn(tauriBridge, 'onActiveHostChange').mockImplementation(cb => {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      });
+      const connection = vi.spyOn(tauriBridge, 'onConnectionStatusChange').mockReturnValue(() => {});
+      vi.spyOn(tauriBridge, 'pmState').mockResolvedValue(localState);
+      vi.spyOn(tauriBridge, 'pmRemoteStates').mockResolvedValue({});
+      vi.spyOn(tauriBridge, 'hcTerminals').mockResolvedValue({ terminals: [], machines: [] });
+      vi.spyOn(tauriBridge, 'onHcEvent').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'onLedgerChanged').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'onTrayNavigate').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'updateTraySummary').mockResolvedValue();
+      saveProjectTags(projectsSnapshotScope(id, baseUrl), 'pm-project-beta', ['Alpha']);
+      saveProjectTags(projectsSnapshotScope(id, 'https://gw.example/a_b'), 'pm-project-beta', ['Beta']);
+      await act(async () => {
+        root = createRoot(container);
+        root.render(<AppProvider><Sidebar /></AppProvider>);
+      });
+      await flushMicrotasks();
+      const edit = () => container.querySelector<HTMLButtonElement>('[data-testid="sidebar-edit-tags-pm-project-beta"]')!;
+      const filter = () => container.querySelector<HTMLSelectElement>('[data-testid="sidebar-tag-filter"]')!;
+      expect(edit().textContent).toBe('Alpha');
+      await act(async () => {
+        filter().value = 'tag:alpha';
+        filter().dispatchEvent(new Event('change', { bubbles: true }));
+        edit().click();
+      });
+      expect(document.querySelector('[data-testid="project-tags-editor"]')).toBeTruthy();
+      await act(async () => {
+        baseUrl = 'https://gw.example/a_b';
+        epoch++;
+        for (const listener of listeners) listener(id, epoch);
+        connection.mock.lastCall![0]('connected');
+      });
+      await flushMicrotasks();
+      expect(document.querySelector('[data-testid="project-tags-editor"]')).toBeNull();
+      expect(filter().value).toBe('all');
+      expect(edit().textContent).toBe('Beta');
+    });
+
     it('edits, filters and groups project tags on both surfaces, including single-host and untagged rows', async () => {
       vi.spyOn(tauriBridge, 'pmState').mockResolvedValue(localState);
       vi.spyOn(tauriBridge, 'pmRemoteStates').mockResolvedValue({});
@@ -1385,6 +1436,7 @@ describe('sidebar & mobile project list UX — stable order, grouping, attention
       vi.spyOn(tauriBridge, 'onTrayNavigate').mockResolvedValue(() => {});
       vi.spyOn(tauriBridge, 'updateTraySummary').mockResolvedValue();
       const onSelectProject = vi.fn();
+      const onRegisterBackHandler = vi.fn();
       const mount = async () => {
         await act(async () => {
           root = createRoot(container);
@@ -1393,6 +1445,7 @@ describe('sidebar & mobile project list UX — stable order, grouping, attention
               <Sidebar />
               <MobileHomeView hosts={[]} activeHost={null} connectionStatus="connected"
                 onOpenHostSwitcher={() => {}} onSelectProject={onSelectProject}
+                onRegisterBackHandler={onRegisterBackHandler}
                 onJumpToTriageQuestion={() => {}} />
             </AppProvider>,
           );
@@ -1415,9 +1468,22 @@ describe('sidebar & mobile project list UX — stable order, grouping, attention
         );
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
+      const write = vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+        throw new Error('Storage full');
+      });
+      await click('save-project-tags');
+      expect(byId('project-tags-editor')?.querySelector('[role="alert"]')).toBeTruthy();
+      write.mockRestore();
       await click('save-project-tags');
       expect(byId('mobile-edit-tags-pm-project-beta')?.textContent).toBe('Web+1');
       expect(byId('sidebar-group-mode-machine')).toBeNull();
+      await click('mobile-edit-tags-pm-project-beta');
+      await click('mobile-edit-tags-pm-project-delta');
+      expect(byId('project-tags-editor')?.querySelector('[aria-label="移除标签 Web"]')).toBeNull();
+      await act(async () => {
+        expect(onRegisterBackHandler.mock.lastCall![0]()).toBe(true);
+      });
+      expect(byId('project-tags-editor')).toBeNull();
       await click('mobile-group-mode-tag');
       expect(localStorage.getItem(PROJECT_GROUP_MODE_STORAGE_KEY)).toBe('tag');
       await act(async () => root.unmount());

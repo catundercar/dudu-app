@@ -201,6 +201,7 @@ export interface AppContextValue {
   setBoardViewMode: (mode: BoardViewMode) => void;
   projectGroupMode: ProjectListGroupMode;
   setProjectGroupMode: (mode: ProjectListGroupMode) => void;
+  projectTagScope: string;
   projectTags: ProjectTags;
   updateProjectTags: (key: string, tags: string[]) => void;
   collapsedMachineGroups: string[];
@@ -662,10 +663,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [projectGroupMode, setProjectGroupModeState] = useState<ProjectListGroupMode>(() =>
     readProjectListGroupMode(),
   );
-  const [projectTags, setProjectTags] = useState(() => readProjectTags(activeHostId));
+  const [projectTagScope, setProjectTagScope] = useState(() => projectsSnapshotScopeFor(activeHostId));
+  const [projectTags, setProjectTags] = useState(() => readProjectTags(projectTagScope));
   const updateProjectTags = useCallback((key: string, tags: string[]) => {
-    setProjectTags(saveProjectTags(activeHostId, key, tags));
-  }, [activeHostId]);
+    if (!projectTagScope || projectTagScope !== projectsSnapshotScopeFor(readBridgeActiveHostId())) {
+      throw new Error('Project host changed');
+    }
+    setProjectTags(saveProjectTags(projectTagScope, key, tags));
+  }, [projectTagScope]);
   const [collapsedMachineGroups, setCollapsedMachineGroups] = useState<string[]>(() =>
     readCollapsedMachineGroups(),
   );
@@ -2112,7 +2117,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       activeHostIdRef.current = nextHostId;
       setActiveHostId(nextHostId);
-      setProjectTags(readProjectTags(nextHostId));
+      const nextTagScope = projectsSnapshotScopeFor(nextHostId);
+      setProjectTagScope(nextTagScope);
+      setProjectTags(readProjectTags(nextTagScope));
       remoteStatesRef.current = {};
       observedLatestReplyRef.current = {};
       lastRemoteFingerprintRef.current = '';
@@ -3140,6 +3147,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBoardViewMode,
       projectGroupMode,
       setProjectGroupMode,
+      projectTagScope,
       projectTags,
       updateProjectTags,
       collapsedMachineGroups,
@@ -3269,6 +3277,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBoardViewMode,
       projectGroupMode,
       setProjectGroupMode,
+      projectTagScope,
       projectTags,
       updateProjectTags,
       collapsedMachineGroups,
