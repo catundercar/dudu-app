@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import tauriBridge from '../bridge/tauri';
+import { readProjectTags, saveProjectTags, type ProjectTags } from '../domain/projectTags';
 import {
   projectsSnapshotScope,
   readProjectsSnapshot,
@@ -200,6 +201,8 @@ export interface AppContextValue {
   setBoardViewMode: (mode: BoardViewMode) => void;
   projectGroupMode: ProjectListGroupMode;
   setProjectGroupMode: (mode: ProjectListGroupMode) => void;
+  projectTags: ProjectTags;
+  updateProjectTags: (key: string, tags: string[]) => void;
   collapsedMachineGroups: string[];
   toggleMachineGroupCollapsed: (machineKey: string) => void;
   boardScopePm: string;
@@ -659,6 +662,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [projectGroupMode, setProjectGroupModeState] = useState<ProjectListGroupMode>(() =>
     readProjectListGroupMode(),
   );
+  const [projectTags, setProjectTags] = useState(() => readProjectTags(activeHostId));
+  const updateProjectTags = useCallback((key: string, tags: string[]) => {
+    setProjectTags(saveProjectTags(activeHostId, key, tags));
+  }, [activeHostId]);
   const [collapsedMachineGroups, setCollapsedMachineGroups] = useState<string[]>(() =>
     readCollapsedMachineGroups(),
   );
@@ -849,9 +856,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setProjectGroupMode = useCallback((mode: ProjectListGroupMode) => {
-    const normalized: ProjectListGroupMode = mode === 'machine' ? 'machine' : 'status';
-    setProjectGroupModeState(normalized);
-    writeProjectListGroupMode(undefined, normalized);
+    setProjectGroupModeState(mode);
+    writeProjectListGroupMode(undefined, mode);
   }, []);
 
   const toggleMachineGroupCollapsed = useCallback((machineKey: string) => {
@@ -2106,6 +2112,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       activeHostIdRef.current = nextHostId;
       setActiveHostId(nextHostId);
+      setProjectTags(readProjectTags(nextHostId));
       remoteStatesRef.current = {};
       observedLatestReplyRef.current = {};
       lastRemoteFingerprintRef.current = '';
@@ -3133,6 +3140,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBoardViewMode,
       projectGroupMode,
       setProjectGroupMode,
+      projectTags,
+      updateProjectTags,
       collapsedMachineGroups,
       toggleMachineGroupCollapsed,
       boardScopePm,
@@ -3260,6 +3269,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBoardViewMode,
       projectGroupMode,
       setProjectGroupMode,
+      projectTags,
+      updateProjectTags,
       collapsedMachineGroups,
       toggleMachineGroupCollapsed,
       boardScopePm,

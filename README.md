@@ -21,6 +21,12 @@ Website and downloads: **[getdudu.app](https://getdudu.app/)** ([privacy](https:
   - Single-stack iOS navigation + multi-detent (`58dvh` / `92dvh`) swipeable **Bottom Sheet Workbench** (including direct Worker message composer).
   - Pinned cross-project **Waiting on You (`等你拍板`)** triage inbox, `15.5px` conversation typography, `48px+` haptic Question Cards, long-press quote bar, `window.visualViewport` zero-jump soft keyboard tracking, `Enter`-newline / circular `↑` send, native iOS Camera / Photo Library upload, and single-column compact mobile `Diff` viewer.
 
+## Project tags
+
+Click or tap the tag icon on a project in the sidebar or mobile home screen. Add comma-separated tags, reuse an existing tag, or remove one with **×**, then **Save tags**. Tags stay on this device, separate for each host and SSH machine; they do not sync to other devices.
+
+After adding a tag, use **All tags** in the project list header to filter by a tag or **Untagged**. The **Tag** grouping shows a project in each of its groups, while the project count counts it once. On mobile, the tag filter works together with the inbox filters.
+
 ## Download & Install
 
 Installers are attached to each [GitHub Release](https://github.com/catundercar/dudu-app/releases), with a `SHA256SUMS.txt` to check them against:

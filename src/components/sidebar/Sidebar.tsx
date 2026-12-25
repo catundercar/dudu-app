@@ -20,7 +20,6 @@ import {
   formatTaskNumber,
   groupProjectRows,
   groupProjectRowsByMachine,
-  hasRemoteProjectMachines,
   type LiveStatus,
   machineClockOffsetMs,
   normalizeSessionKind,
@@ -49,7 +48,8 @@ import {
   type ThemeName,
 } from '../../domain';
 import { useApp } from '../../state/AppContext';
-import { Archive, BarChart3, CircleDot, Copy, Folder, Laptop, LayoutDashboard, MessageCircle, Pencil, RotateCcw, Server, Settings, Trash2 } from 'lucide-react';
+import { Archive, BarChart3, Copy, Folder, Laptop, LayoutDashboard, MessageCircle, Pencil, RotateCcw, Server, Settings, Tag, Trash2 } from 'lucide-react';
+import { ProjectTagGroups, useProjectTagList } from '../shared/ProjectTags';
 import { copyMenuText } from '../../domain/clipboard';
 import { NoWorkspaceIcon } from '../quick/NoWorkspaceIcon';
 import { DuduLogo, useContextMenu } from '../ui';
@@ -1193,8 +1193,6 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
     setSidebarWidth,
     resetSidebarWidth,
     activePage,
-    projectGroupMode,
-    setProjectGroupMode,
     collapsedMachineGroups,
     toggleMachineGroupCollapsed,
     boardScopePm,
@@ -1463,20 +1461,17 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
 
   // PM Rows, Semantic Groups & Archived Split
   const pmRows = useMemo(() => allPmRows(mergedState, terminals), [mergedState, terminals]);
-  const { active: activeRows, archived: archivedRows } = useMemo(
+  const { active: allActiveRows, archived: archivedRows } = useMemo(
     () => splitArchived(pmRows),
     [pmRows],
   );
+  const tagList = useProjectTagList('sidebar', allActiveRows);
+  const { filteredRows: activeRows, mode: effectiveProjectGroupMode } = tagList;
   const projectGroups = useMemo(() => groupProjectRows(activeRows), [activeRows]);
   const allRowMachines = useMemo(
-    () => Array.from(new Set(activeRows.map((r) => r.machine).filter(Boolean))),
-    [activeRows],
+    () => Array.from(new Set(allActiveRows.map((r) => r.machine).filter(Boolean))),
+    [allActiveRows],
   );
-  const showGroupModeToggle = useMemo(
-    () => hasRemoteProjectMachines(activeRows, machines),
-    [activeRows, machines],
-  );
-  const effectiveProjectGroupMode = showGroupModeToggle ? projectGroupMode : 'status';
   const projectMachineGroups = useMemo(
     () =>
       effectiveProjectGroupMode === 'machine'
@@ -1701,6 +1696,7 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
             }),
         },
         { label: zh ? '重命名项目' : 'Rename project', icon: Pencil, run: () => setRenameTargetPm(pm) },
+        { label: t(lang, 'editProjectTags'), icon: Tag, run: () => tagList.edit(row) },
         { label: zh ? '管理工作区目录' : 'Manage workspace folders', icon: Folder, run: () => selectProject(row.key, { view: 'folders' }) },
         { label: zh ? '打开项目看板' : 'Open project board', icon: LayoutDashboard, run: () => selectProject(row.key, { view: 'board' }) },
         { label: zh ? '配置 Advisor' : 'Configure Advisor', icon: Settings, run: () => selectProject(row.key, { view: 'advisor' }) },
@@ -1904,6 +1900,7 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
         style={{ width: collapsedWidth, minWidth: collapsedWidth, maxWidth: collapsedWidth }}
         aria-label="dudu sidebar"
       >
+        {tagList.editor}
         {/* Top 46px macOS Traffic Light Drag Region */}
         <div
           data-tauri-drag-region=""
@@ -2277,6 +2274,7 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
       }}
       aria-label="dudu sidebar"
     >
+      {tagList.editor}
       <div
         style={{
           width: resolvedWidth,
@@ -2667,7 +2665,7 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
           paddingBottom: 8,
         }}
       >
-        {/* 3. PM Project List (Deterministic Stable Order + Status / Machine Groups) */}
+        {/* 3. PM Project List */}
         <div
           style={{
             display: 'flex',
@@ -2694,39 +2692,7 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
               !
             </span>
           )}
-          {showGroupModeToggle && (
-            <div
-              role="radiogroup"
-              aria-label={t(lang, 'projectGroupModeLabel')}
-              data-testid="sidebar-project-group-mode-toggle"
-              className="dudu-pm-group-switch"
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={effectiveProjectGroupMode === 'status'}
-                data-testid="sidebar-group-mode-status"
-                className="dudu-pm-group-switch-btn"
-                title={t(lang, 'projectGroupByStatusTip')}
-                aria-label={t(lang, 'projectGroupByStatusTip')}
-                onClick={() => setProjectGroupMode('status')}
-              >
-                <CircleDot size={11.5} />
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={effectiveProjectGroupMode === 'machine'}
-                data-testid="sidebar-group-mode-machine"
-                className="dudu-pm-group-switch-btn"
-                title={t(lang, 'projectGroupByMachineTip')}
-                aria-label={t(lang, 'projectGroupByMachineTip')}
-                onClick={() => setProjectGroupMode('machine')}
-              >
-                <Server size={11.5} />
-              </button>
-            </div>
-          )}
+          {tagList.controls}
         </div>
 
         <div style={{ padding: '2px 10px 0', display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -2745,7 +2711,7 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
               <span className="sr-only">{t(lang, 'loadingProjects')}</span>
             </div>
           )}
-          {activeRows.length === 0 && archivedRows.length === 0 && projectsLoaded && (
+          {allActiveRows.length === 0 && archivedRows.length === 0 && projectsLoaded && (
             <div
               data-testid="sidebar-projects-empty"
               style={{
@@ -2756,6 +2722,11 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
               }}
             >
               {t(lang, 'noProjects')}
+            </div>
+          )}
+          {allActiveRows.length > 0 && activeRows.length === 0 && (
+            <div className="dudu-pm-group-header">
+              {lang === 'zh' ? '该筛选下暂无匹配项目' : 'No projects match this filter'}
             </div>
           )}
 
@@ -2843,6 +2814,7 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
                     {row.label}
                   </span>
 
+                  {tagList.editButton(row)}
                   {!opts?.hideMachineTag && hostTag.label && (
                     <span
                       className="font-mono"
@@ -3086,6 +3058,12 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
               );
             };
 
+            if (effectiveProjectGroupMode === 'tag') {
+              return <ProjectTagGroups
+                rows={activeRows}
+                renderRow={row => renderPmRow(row, projectRowGroup(row) === 'inactive')}
+              />;
+            }
             if (effectiveProjectGroupMode === 'machine') {
               return (
                 <>
