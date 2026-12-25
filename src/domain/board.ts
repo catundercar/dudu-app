@@ -573,7 +573,7 @@ export interface ProjectAttentionSummary {
 }
 
 export type ProjectListGroupKey = 'attention' | 'online' | 'inactive';
-export type ProjectListGroupMode = 'status' | 'machine';
+export type ProjectListGroupMode = 'status' | 'machine' | 'tag';
 
 export const PROJECT_GROUP_MODE_STORAGE_KEY = 'dudu.projects.groupBy';
 export const PROJECT_MACHINE_COLLAPSED_STORAGE_KEY = 'dudu.projects.collapsedMachines';
@@ -820,7 +820,7 @@ function getSafeBrowserStorage(storage?: Storage | null): Storage | null {
 }
 
 /**
- * Reads the persisted project list grouping mode (`'status' | 'machine'`).
+ * Reads the persisted project list grouping mode.
  * Defaults safely to `'status'` when unset, invalid, or storage is unavailable.
  */
 export function readProjectListGroupMode(storage?: Storage | null): ProjectListGroupMode {
@@ -828,7 +828,7 @@ export function readProjectListGroupMode(storage?: Storage | null): ProjectListG
   if (!s) return 'status';
   try {
     const raw = s.getItem(PROJECT_GROUP_MODE_STORAGE_KEY);
-    return raw === 'machine' ? 'machine' : 'status';
+    return raw === 'machine' || raw === 'tag' ? raw : 'status';
   } catch {
     return 'status';
   }
@@ -844,7 +844,7 @@ export function writeProjectListGroupMode(
   const s = getSafeBrowserStorage(storage);
   if (!s) return;
   try {
-    s.setItem(PROJECT_GROUP_MODE_STORAGE_KEY, mode === 'machine' ? 'machine' : 'status');
+    s.setItem(PROJECT_GROUP_MODE_STORAGE_KEY, mode);
   } catch {
     /* ignore storage quota/privacy failures */
   }

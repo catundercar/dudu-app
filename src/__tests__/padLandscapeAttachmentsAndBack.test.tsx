@@ -671,6 +671,16 @@ describe('Pad landscape attachments, LibraryIndexView upload, and WorkspaceShell
     const win = window as WindowWithAndroidBack;
     expect(typeof win.__DUDU_HANDLE_BACK__).toBe('function');
 
+    // Sidebar dialogs consume back before the workspace route or the app itself.
+    await act(async () => {
+      container!.querySelector<HTMLButtonElement>('[data-testid^="sidebar-edit-tags-"]')!.click();
+    });
+    expect(document.querySelector('[data-testid="project-tags-editor"]')).toBeTruthy();
+    await act(async () => {
+      expect(win.__DUDU_HANDLE_BACK__?.()).toBe(true);
+    });
+    expect(document.querySelector('[data-testid="project-tags-editor"]')).toBeNull();
+
     // Open right workbench
     const wbToggle = container!.querySelector<HTMLButtonElement>(
       '[data-testid="project-workbench-toggle-btn"]',

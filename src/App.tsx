@@ -323,6 +323,7 @@ function WorkspaceShell() {
   }, [isTouchAdaptive]);
 
   // Android system back button & gesture back handler when tablet runs in landscape WorkspaceShell
+  const sidebarBackRef = useRef<(() => void) | null>(null);
   const workspaceBackStateRef = useRef({
     hasLightbox: false,
     tokenUsageOpen: false,
@@ -363,6 +364,10 @@ function WorkspaceShell() {
   };
 
   const handleWorkspaceAndroidBack = useCallback((): boolean => {
+    if (sidebarBackRef.current) {
+      sidebarBackRef.current();
+      return true;
+    }
     const state = workspaceBackStateRef.current;
     const action = resolveWorkspaceBackAction(state);
     switch (action.kind) {
@@ -506,7 +511,7 @@ function WorkspaceShell() {
       className={isTouchAdaptive ? 'dudu-touch-adaptive' : undefined}
       style={shellStyle}
     >
-      <Sidebar />
+      <Sidebar backHandlerRef={sidebarBackRef} />
       <main
         style={{
           flex: 1,
@@ -584,7 +589,7 @@ function WorkspaceShell() {
               display: 'flex',
             }}
           >
-            <Sidebar variant="drawer" />
+            <Sidebar variant="drawer" backHandlerRef={sidebarBackRef} />
           </div>
         </div>
       )}

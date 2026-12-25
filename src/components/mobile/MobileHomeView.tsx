@@ -7,7 +7,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  CircleDot,
   GitBranch,
   Laptop,
   Loader2,
@@ -39,7 +38,6 @@ import {
   formatTaskNumber,
   groupProjectRows,
   groupProjectRowsByMachine,
-  hasRemoteProjectMachines,
   highlightSegments,
   logText,
   machineClockOffsetMs,
@@ -62,6 +60,7 @@ import {
   timeline,
 } from '../../domain';
 import { useApp } from '../../state/AppContext';
+import { ProjectTagGroups, useProjectTagList } from '../shared/ProjectTags';
 import { isImeComposingKeyEvent } from '../conversation/InlineQuoteRemarkPopover';
 import { NoWorkspaceIcon } from '../quick/NoWorkspaceIcon';
 import { MobileQuickCreateComposer } from './MobileQuickCreateComposer';
@@ -158,8 +157,6 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
     terminals,
     machines,
     lang,
-    projectGroupMode,
-    setProjectGroupMode,
     collapsedMachineGroups,
     toggleMachineGroupCollapsed,
     unreadPmProjects,
@@ -240,32 +237,12 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   }, [previewOnly]);
 
   useEffect(() => {
-    onSheetOpenChange?.(quickDispatchOpen);
     if (quickDispatchOpen) {
       window.requestAnimationFrame(() => {
         quickTextareaRef.current?.focus();
       });
     }
-  }, [quickDispatchOpen, onSheetOpenChange]);
-
-  useEffect(() => {
-    if (previewOnly || !onRegisterBackHandler) return;
-    onRegisterBackHandler(() => {
-      if (quickCreatePickerCloseRef.current?.()) {
-        return true;
-      }
-      if (quickDispatchOpen) {
-        setQuickDispatchOpen(false);
-        return true;
-      }
-      if (homeSearchActive) {
-        closeHomeSearch();
-        return true;
-      }
-      return false;
-    });
-    return () => onRegisterBackHandler(null);
-  }, [previewOnly, onRegisterBackHandler, quickDispatchOpen, homeSearchActive, closeHomeSearch]);
+  }, [quickDispatchOpen]);
 
   // Left-edge swipe back prioritizes dismissing active Home Search state with zero residual state
   useEffect(() => {
@@ -742,7 +719,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
     [activeRows, quickRemoteCount],
   );
 
-  const filteredActiveRows = useMemo(() => {
+  const inboxRows = useMemo(() => {
     if (filter === 'wait') {
       return activeRows.filter(
         (r) => rowAttentionTotal(r, settledTaskCountsByPm.get(r.key) || 0) > 0,
@@ -765,15 +742,43 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
     return activeRows;
   }, [activeRows, filter, settledTaskCountsByPm]);
 
+  const tagList = useProjectTagList('mobile', activeRows, inboxRows);
+  const {
+    filteredRows: filteredActiveRows, mode: effectiveProjectGroupMode,
+    editing: editingTags, edit: setTagTarget,
+  } = tagList;
+
+  useEffect(() => {
+    onSheetOpenChange?.(quickDispatchOpen || editingTags);
+  }, [quickDispatchOpen, editingTags, onSheetOpenChange]);
+
+  useEffect(() => {
+    if (previewOnly || !onRegisterBackHandler) return;
+    onRegisterBackHandler(() => {
+      if (editingTags) {
+        setTagTarget(null);
+        return true;
+      }
+      if (quickCreatePickerCloseRef.current?.()) {
+        return true;
+      }
+      if (quickDispatchOpen) {
+        setQuickDispatchOpen(false);
+        return true;
+      }
+      if (homeSearchActive) {
+        closeHomeSearch();
+        return true;
+      }
+      return false;
+    });
+    return () => onRegisterBackHandler(null);
+  }, [previewOnly, onRegisterBackHandler, editingTags, setTagTarget, quickDispatchOpen, homeSearchActive, closeHomeSearch]);
+
   const filteredProjectGroups = useMemo(
     () => groupProjectRows(filteredActiveRows, { settledCounts: settledTaskCountsByPm }),
     [filteredActiveRows, settledTaskCountsByPm],
   );
-  const showGroupModeToggle = useMemo(
-    () => hasRemoteProjectMachines(activeRows, machines),
-    [activeRows, machines],
-  );
-  const effectiveProjectGroupMode = showGroupModeToggle ? projectGroupMode : 'status';
   const filteredProjectMachineGroups = useMemo(
     () =>
       effectiveProjectGroupMode === 'machine'
@@ -1200,6 +1205,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
         overflow: 'hidden',
       }}
     >
+      {tagList.editor}
       {/* Top Safe-Area Bar (Zero bottom border box) */}
       <header
         data-testid="mobile-home-header"
@@ -2381,6 +2387,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
               color: 'var(--m-ink-3)',
               paddingBottom: 6,
               display: 'flex',
+              flexWrap: 'wrap',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 8,
@@ -2392,76 +2399,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                 <span className="font-mono tabular-nums">{filteredActiveRows.length}</span>
               )}
             </span>
-            {!loadingProjects && showGroupModeToggle && (
-              <div
-                role="radiogroup"
-                aria-label={t(lang, 'projectGroupModeLabel')}
-                data-testid="mobile-project-group-mode-toggle"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  padding: 2,
-                  gap: 2,
-                  borderRadius: 'var(--radius-pill)',
-                  backgroundColor: 'var(--m-surface-2)',
-                  border: '1px solid var(--m-line)',
-                  flexShrink: 0,
-                }}
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={effectiveProjectGroupMode === 'status'}
-                  data-testid="mobile-group-mode-status"
-                  title={t(lang, 'projectGroupByStatusTip')}
-                  aria-label={t(lang, 'projectGroupByStatusTip')}
-                  onClick={() => setProjectGroupMode('status')}
-                  style={{
-                    height: 22,
-                    padding: '0 8px',
-                    borderRadius: 'var(--radius-pill)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    fontSize: 11.5,
-                    fontWeight: effectiveProjectGroupMode === 'status' ? 600 : 500,
-                    backgroundColor:
-                      effectiveProjectGroupMode === 'status' ? 'var(--m-surface)' : 'transparent',
-                    color:
-                      effectiveProjectGroupMode === 'status' ? 'var(--m-ink)' : 'var(--m-ink-3)',
-                  }}
-                >
-                  <CircleDot size={11} />
-                  <span>{t(lang, 'projectGroupByStatus')}</span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={effectiveProjectGroupMode === 'machine'}
-                  data-testid="mobile-group-mode-machine"
-                  title={t(lang, 'projectGroupByMachineTip')}
-                  aria-label={t(lang, 'projectGroupByMachineTip')}
-                  onClick={() => setProjectGroupMode('machine')}
-                  style={{
-                    height: 22,
-                    padding: '0 8px',
-                    borderRadius: 'var(--radius-pill)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    fontSize: 11.5,
-                    fontWeight: effectiveProjectGroupMode === 'machine' ? 600 : 500,
-                    backgroundColor:
-                      effectiveProjectGroupMode === 'machine' ? 'var(--m-surface)' : 'transparent',
-                    color:
-                      effectiveProjectGroupMode === 'machine' ? 'var(--m-ink)' : 'var(--m-ink-3)',
-                  }}
-                >
-                  <Server size={11} />
-                  <span>{t(lang, 'projectGroupByMachine')}</span>
-                </button>
-              </div>
-            )}
+            {!loadingProjects && tagList.controls}
           </div>
 
           {loadingProjects ? (
@@ -2687,6 +2625,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                       ) : null}
                     </span>
 
+                    {tagList.editButton(row)}
                     <span
                       style={{
                         display: 'inline-flex',
@@ -2739,6 +2678,14 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                 );
               };
 
+              if (effectiveProjectGroupMode === 'tag') {
+                return <ProjectTagGroups
+                  mobile rows={filteredActiveRows} settledCounts={settledTaskCountsByPm}
+                  renderRow={row => renderMobileRow(
+                    row, projectRowGroup(row, settledTaskCountsByPm.get(row.key)) === 'inactive',
+                  )}
+                />;
+              }
               if (effectiveProjectGroupMode === 'machine') {
                 return (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

@@ -27,6 +27,8 @@ import {
   writeProjectListGroupMode,
 } from '../../../domain';
 import { AppProvider } from '../../../state/AppContext';
+import { projectsSnapshotScope } from '../../../state/projectsSnapshotCache';
+import { readProjectTags, saveProjectTags } from '../../../domain/projectTags';
 import { MobileHomeView } from '../../mobile/MobileHomeView';
 import { Sidebar } from '../Sidebar';
 
@@ -1360,6 +1362,158 @@ describe('sidebar & mobile project list UX — stable order, grouping, attention
       expect(localStorage.getItem(PROJECT_GROUP_MODE_STORAGE_KEY)).toBe('status');
       expect(container.querySelector('[data-testid="sidebar-machine-tag-10.20.30.40/pm-project-alpha"]')?.textContent).toBe('host-a');
       expect(container.querySelector('[data-testid="mobile-machine-badge-10.20.30.40/pm-project-alpha"]')?.textContent).toBe('host-a');
+    });
+
+    it('keeps tags separate across gateways and machines, including after removing a tag', () => {
+      saveProjectTags('a', 'pm-x', [' Release ', '', 'release', '研发']);
+      saveProjectTags('a', 'ssh/pm-x', ['客户']);
+      saveProjectTags('b', 'pm-x', ['Bug']);
+      expect(readProjectTags('a').get('pm-x')).toEqual(['Release', '研发']);
+      saveProjectTags('a', 'pm-x', []);
+      expect(readProjectTags('a').has('pm-x')).toBe(false);
+      expect(readProjectTags('a').get('ssh/pm-x')).toEqual(['客户']);
+      expect(readProjectTags('b').get('pm-x')).toEqual(['Bug']);
+    });
+
+    it('clears the editor and filter when the same host ID is pointed at a different gateway', async () => {
+      const id = 'host_gw.example_a_b';
+      let baseUrl = 'https://gw.example/a/b';
+      let epoch = 0;
+      const listeners = new Set<(hostId: string, epoch: number) => void>();
+      vi.spyOn(tauriBridge, 'getActiveHostId').mockReturnValue(id);
+      vi.spyOn(tauriBridge, 'getActiveHostEpoch').mockImplementation(() => epoch);
+      vi.spyOn(tauriBridge, 'listRemoteHosts').mockImplementation(() => [
+        { id, name: id, baseUrl, token: 'test', pairedAt: '' },
+      ]);
+      vi.spyOn(tauriBridge, 'onActiveHostChange').mockImplementation(cb => {
+        listeners.add(cb);
+        return () => listeners.delete(cb);
+      });
+      const connection = vi.spyOn(tauriBridge, 'onConnectionStatusChange').mockReturnValue(() => {});
+      vi.spyOn(tauriBridge, 'pmState').mockResolvedValue(localState);
+      vi.spyOn(tauriBridge, 'pmRemoteStates').mockResolvedValue({});
+      vi.spyOn(tauriBridge, 'hcTerminals').mockResolvedValue({ terminals: [], machines: [] });
+      vi.spyOn(tauriBridge, 'onHcEvent').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'onLedgerChanged').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'onTrayNavigate').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'updateTraySummary').mockResolvedValue();
+      saveProjectTags(projectsSnapshotScope(id, baseUrl), 'pm-project-beta', ['Alpha']);
+      saveProjectTags(projectsSnapshotScope(id, 'https://gw.example/a_b'), 'pm-project-beta', ['Beta']);
+      await act(async () => {
+        root = createRoot(container);
+        root.render(<AppProvider><Sidebar /></AppProvider>);
+      });
+      await flushMicrotasks();
+      const edit = () => container.querySelector<HTMLButtonElement>('[data-testid="sidebar-edit-tags-pm-project-beta"]')!;
+      const filter = () => container.querySelector<HTMLSelectElement>('[data-testid="sidebar-tag-filter"]')!;
+      expect(edit().textContent).toBe('Alpha');
+      await act(async () => {
+        filter().value = 'tag:alpha';
+        filter().dispatchEvent(new Event('change', { bubbles: true }));
+        edit().click();
+      });
+      expect(document.querySelector('[data-testid="project-tags-editor"]')).toBeTruthy();
+      await act(async () => {
+        baseUrl = 'https://gw.example/a_b';
+        epoch++;
+        for (const listener of listeners) listener(id, epoch);
+        connection.mock.lastCall![0]('connected');
+      });
+      await flushMicrotasks();
+      expect(document.querySelector('[data-testid="project-tags-editor"]')).toBeNull();
+      expect(filter().value).toBe('all');
+      expect(edit().textContent).toBe('Beta');
+    });
+
+    it('edits, filters and groups project tags on both surfaces, including single-host and untagged rows', async () => {
+      vi.spyOn(tauriBridge, 'pmState').mockResolvedValue(localState);
+      vi.spyOn(tauriBridge, 'pmRemoteStates').mockResolvedValue({});
+      vi.spyOn(tauriBridge, 'hcTerminals').mockResolvedValue({
+        terminals: makeTerms().filter(term => !term.address.includes('/')), machines: [],
+      });
+      vi.spyOn(tauriBridge, 'onHcEvent').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'onLedgerChanged').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'onTrayNavigate').mockResolvedValue(() => {});
+      vi.spyOn(tauriBridge, 'updateTraySummary').mockResolvedValue();
+      const onSelectProject = vi.fn();
+      const onRegisterBackHandler = vi.fn();
+      const mount = async () => {
+        await act(async () => {
+          root = createRoot(container);
+          root.render(
+            <AppProvider>
+              <Sidebar />
+              <MobileHomeView hosts={[]} activeHost={null} connectionStatus="connected"
+                onOpenHostSwitcher={() => {}} onSelectProject={onSelectProject}
+                onRegisterBackHandler={onRegisterBackHandler}
+                onJumpToTriageQuestion={() => {}} />
+            </AppProvider>,
+          );
+        });
+        await flushMicrotasks();
+      };
+      const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      const click = (id: string) => act(async () => byId(id)!.click());
+      const filter = (surface: string, value: string) => act(async () => {
+        const select = byId(`${surface}-tag-filter`) as HTMLSelectElement;
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await mount();
+      await click('sidebar-edit-tags-pm-project-beta');
+      await act(async () => {
+        const input = byId('project-tags-editor')!.querySelector('input')!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input, '  Web，发行,web, ,',
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      const write = vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+        throw new Error('Storage full');
+      });
+      await click('save-project-tags');
+      expect(byId('project-tags-editor')?.querySelector('[role="alert"]')).toBeTruthy();
+      write.mockRestore();
+      await click('save-project-tags');
+      expect(byId('mobile-edit-tags-pm-project-beta')?.textContent).toBe('Web+1');
+      expect(byId('sidebar-group-mode-machine')).toBeNull();
+      await click('mobile-edit-tags-pm-project-beta');
+      await click('mobile-edit-tags-pm-project-delta');
+      expect(byId('project-tags-editor')?.querySelector('[aria-label="移除标签 Web"]')).toBeNull();
+      await act(async () => {
+        expect(onRegisterBackHandler.mock.lastCall![0]()).toBe(true);
+      });
+      expect(byId('project-tags-editor')).toBeNull();
+      await click('mobile-group-mode-tag');
+      expect(localStorage.getItem(PROJECT_GROUP_MODE_STORAGE_KEY)).toBe('tag');
+      await act(async () => root.unmount());
+      await mount();
+      for (const surface of ['mobile', 'sidebar']) {
+        for (const tag of ['web', '发行']) {
+          expect(byId(`${surface}-tag-group-${tag}`)?.textContent).toContain('project-beta');
+        }
+        expect(byId(`${surface}-tag-group-`)?.textContent).toContain('未标记');
+        expect(byId(`${surface}-tag-group-`)?.textContent).toContain('project-sleep');
+        expect(byId(`${surface}-tag-group-`)?.textContent).not.toContain('project-beta');
+      }
+      await filter('mobile', 'tag:web');
+      expect(byId('mobile-project-card-pm-project-delta')).toBeNull();
+      await click('inbox-filter-wait');
+      expect(byId('mobile-project-card-pm-project-beta')).toBeNull();
+      await click('inbox-filter-all');
+      await filter('sidebar', 'tag:');
+      expect(byId('sidebar-pm-row-pm-project-beta')).toBeNull();
+      expect(byId('sidebar-pm-row-pm-project-delta')).toBeTruthy();
+      await click('mobile-edit-tags-pm-project-beta');
+      expect(onSelectProject).not.toHaveBeenCalled();
+      await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="移除标签 Web"]')!.click());
+      await click('save-project-tags');
+      expect(byId('mobile-tag-group-web')).toBeNull();
+      expect((byId('mobile-tag-filter') as HTMLSelectElement).value).toBe('all');
+      expect(byId('mobile-tag-group-发行')?.textContent).toContain('project-beta');
+      await click('sidebar-group-mode-status');
+      await filter('sidebar', 'all');
+      expect(byId('sidebar-project-group-online')?.textContent).toContain('project-beta');
     });
 
     it('hides group-by-machine toggle on single-machine setups and falls back to status grouping without clearing stored preference', async () => {
