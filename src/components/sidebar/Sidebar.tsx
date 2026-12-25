@@ -1167,9 +1167,10 @@ function resolveLiveAgents(
 
 export interface SidebarProps {
   variant?: 'inline' | 'drawer';
+  backHandlerRef?: React.RefObject<(() => void) | null>;
 }
 
-export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
+export function Sidebar({ variant = 'inline', backHandlerRef }: SidebarProps = {}) {
   ensureSidebarStyles();
   const openMenu = useContextMenu();
 
@@ -1467,6 +1468,15 @@ export function Sidebar({ variant = 'inline' }: SidebarProps = {}) {
   );
   const tagList = useProjectTagList('sidebar', allActiveRows);
   const { filteredRows: activeRows, mode: effectiveProjectGroupMode } = tagList;
+  const { editing: editingTags, edit: setTagTarget } = tagList;
+  useEffect(() => {
+    if (!editingTags || !backHandlerRef) return;
+    const close = () => setTagTarget(null);
+    backHandlerRef.current = close;
+    return () => {
+      if (backHandlerRef.current === close) backHandlerRef.current = null;
+    };
+  }, [editingTags, setTagTarget, backHandlerRef]);
   const projectGroups = useMemo(() => groupProjectRows(activeRows), [activeRows]);
   const allRowMachines = useMemo(
     () => Array.from(new Set(allActiveRows.map((r) => r.machine).filter(Boolean))),
